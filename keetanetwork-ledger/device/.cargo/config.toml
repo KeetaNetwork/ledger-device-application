@@ -36,5 +36,3 @@ rustflags = [
     "-C", "lto=true",
 ]
 
-[alias]
-ledger = "ledger"

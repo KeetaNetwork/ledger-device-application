@@ -2,42 +2,9 @@
 # This file is used by cargo-ledger and Ledger's build/review process
 
 [app]
-name = "Keeta"
-version = "0.1.0"
-# SLIP44 coin type - using test value until registered
-# TODO: Update with official coin type after SLIP44 registration
-path = "m/44'/9999'"
-
-[app.nano_s]
-# Nano S is NOT supported due to memory constraints
-enabled = false
-
-[app.nano_sp]
-enabled = true
-icon = "icons/nanos_app_keeta.gif"
-
-[app.nano_x]
-enabled = true
-icon = "icons/nanox_app_keeta.gif"
-
-[app.stax]
-enabled = true
-icon = "icons/stax_app_keeta.gif"
-
-[app.flex]
-enabled = true
-icon = "icons/flex_app_keeta.gif"
-
-[app.ethereum_plugins]
-# No Ethereum plugin support needed
-enabled = false
-
-[flags]
-# Application flags
-derive_master = false    # Don't allow deriving master key directly
-global_pin = false       # Use standard PIN validation
-allow_blind_sign = true  # Blind signing can be enabled in settings (disabled by default)
+build_directory = "./"
+sdk = "Rust"
+devices = ["nanos+", "nanox", "stax", "flex"]
 
 [tests]
-# Ragger functional test configuration
-pytest_directory = "tests"
+pytest_directory = "./tests/"

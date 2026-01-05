@@ -24,7 +24,7 @@ pub const VERSION_MINOR: u8 = 1;
 pub const VERSION_PATCH: u8 = 0;
 
 /// Handle GET_VERSION command
-pub fn handle_get_version(comm: &mut Comm) -> Result<(), Reply> {
+pub fn handler_get_version(comm: &mut Comm) -> Result<(), Reply> {
     // Build version response
     let flags: u8 = 0x00; // No special flags set
 
