@@ -12,6 +12,7 @@
 extern crate alloc;
 
 mod handlers;
+mod parser;
 
 use handlers::{
     get_public_key::handler_get_public_key,
