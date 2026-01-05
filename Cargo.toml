@@ -1,0 +1,35 @@
+[package]
+name = "keeta-ledger-app"
+version = "0.1.0"
+edition = "2025"
+license-file = "LICENSE"
+authors = ["Keeta Network"]
+description = "Keeta Network application for Ledger hardware wallets"
+
+[package.metadata.ledger]
+curve = ["secp256k1"]
+flags = "0"
+path = ["44'/12345'"]
+name = "Keeta Network"
+
+[package.metadata.ledger.nanosplus]
+icon = "icons/keeta_14x14.gif"
+
+[package.metadata.ledger.nanox]
+icon = "icons/keeta_14x14.gif"
+
+[package.metadata.ledger.stax]
+icon = "icons/keeta_32x32.gif"
+
+[package.metadata.ledger.flex]
+icon = "icons/keeta_32x32.gif"
+
+[dependencies]
+ledger_device_sdk = "1.18"
+include_gif = "1.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1

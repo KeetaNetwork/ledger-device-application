@@ -1,0 +1,38 @@
+# Ledger device targets configuration
+# These settings are overridden by cargo-ledger during build
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]
+
+[build]
+target = "nanosplus"
+
+[target.nanosplus]
+rustflags = [
+    "-C", "codegen-units=1",
+    "-C", "opt-level=s",
+    "-C", "lto=true",
+]
+
+[target.nanox]
+rustflags = [
+    "-C", "codegen-units=1",
+    "-C", "opt-level=s",
+    "-C", "lto=true",
+]
+
+[target.stax]
+rustflags = [
+    "-C", "codegen-units=1",
+    "-C", "opt-level=s",
+    "-C", "lto=true",
+]
+
+[target.flex]
+rustflags = [
+    "-C", "codegen-units=1",
+    "-C", "opt-level=s",
+    "-C", "lto=true",
+]
+

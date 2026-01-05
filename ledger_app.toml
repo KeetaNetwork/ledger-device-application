@@ -1,0 +1,10 @@
+# Keeta Network Ledger App Manifest
+# This file is used by cargo-ledger and Ledger's build/review process
+
+[app]
+build_directory = "./"
+sdk = "Rust"
+devices = ["nanos+", "nanox", "stax", "flex"]
+
+[tests]
+pytest_directory = "./tests/"
