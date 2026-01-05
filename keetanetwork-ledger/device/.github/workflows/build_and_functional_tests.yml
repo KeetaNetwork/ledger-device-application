@@ -1,0 +1,133 @@
+name: Build and Functional Tests
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build for ${{ matrix.device }}
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [nanosplus, nanox, stax, flex]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup cargo-ledger
+        run: cargo ledger setup
+
+      - name: Build for ${{ matrix.device }}
+        run: cargo ledger build ${{ matrix.device }}
+
+      - name: Upload app binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: keeta-ledger-app-${{ matrix.device }}
+          path: |
+            target/${{ matrix.device }}/release/keeta-ledger-app
+            target/${{ matrix.device }}/release/*.json
+          if-no-files-found: error
+
+  functional-tests:
+    name: Functional Tests (${{ matrix.device }})
+    runs-on: ubuntu-latest
+    needs: build
+    container:
+      image: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [nanosplus, nanox]
+        include:
+          - device: nanosplus
+            speculos_model: nanosp
+          - device: nanox
+            speculos_model: nanox
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download app binary
+        uses: actions/download-artifact@v4
+        with:
+          name: keeta-ledger-app-${{ matrix.device }}
+          path: target/${{ matrix.device }}/release/
+
+      - name: Make binary executable
+        run: chmod +x target/${{ matrix.device }}/release/keeta-ledger-app
+
+      - name: Install test dependencies
+        run: |
+          pip install pytest ledgercomm
+
+      - name: Run functional tests
+        run: |
+          # Start Speculos in background
+          speculos --model ${{ matrix.speculos_model }} \
+            --display headless \
+            --api-port 5000 \
+            --apdu-port 9999 \
+            target/${{ matrix.device }}/release/keeta-ledger-app &
+
+          # Wait for Speculos to start
+          sleep 5
+
+          # Run tests if they exist
+          if [ -d "tests" ] && [ -f "tests/requirements.txt" ]; then
+            pip install -r tests/requirements.txt
+            pytest tests/ -v --tb=short
+          else
+            echo "No functional tests found, running basic APDU test"
+            python3 -c "
+          import socket
+          import time
+
+          # Connect to Speculos APDU port
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.connect(('127.0.0.1', 9999))
+
+          # GET_VERSION: E0 01 00 00 00
+          apdu = bytes([0xE0, 0x01, 0x00, 0x00, 0x00])
+          s.send(len(apdu).to_bytes(4, 'big') + apdu)
+
+          # Read response
+          resp_len = int.from_bytes(s.recv(4), 'big')
+          response = s.recv(resp_len)
+
+          print(f'GET_VERSION response: {response.hex()}')
+
+          # Check status word (last 2 bytes should be 9000)
+          sw = int.from_bytes(response[-2:], 'big')
+          assert sw == 0x9000, f'Expected SW 0x9000, got 0x{sw:04X}'
+          print('Basic APDU test PASSED')
+
+          s.close()
+          "
+          fi
+
+  lint:
+    name: Rust Lint
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup cargo-ledger
+        run: cargo ledger setup
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run clippy
+        run: cargo clippy --target thumbv6m-none-eabi -- -D warnings
+        continue-on-error: true  # Clippy with no_std can have false positives

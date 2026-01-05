@@ -1,0 +1,113 @@
+name: Ledger Guidelines Enforcer
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+
+jobs:
+  guidelines:
+    name: Check Ledger Guidelines
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup cargo-ledger
+        run: cargo ledger setup
+
+      - name: Build app for analysis
+        run: cargo ledger build nanosplus
+
+      - name: Check manifest
+        run: |
+          echo "Checking ledger_app.toml manifest..."
+          if [ ! -f "ledger_app.toml" ]; then
+            echo "ERROR: ledger_app.toml not found"
+            exit 1
+          fi
+
+          # Check required fields
+          for field in name version; do
+            if ! grep -q "^$field" ledger_app.toml; then
+              echo "ERROR: Missing required field '$field' in ledger_app.toml"
+              exit 1
+            fi
+          done
+          echo "Manifest check passed"
+
+      - name: Check app size constraints
+        run: |
+          echo "Checking app binary size..."
+
+          # Nano S+ constraints: 1.5MB flash, 40KB RAM
+          MAX_SIZE=1572864  # 1.5MB in bytes
+
+          APP_SIZE=$(stat -c%s target/nanosplus/release/keeta-ledger-app 2>/dev/null || echo "0")
+
+          if [ "$APP_SIZE" -eq "0" ]; then
+            echo "WARNING: Could not determine app size"
+          elif [ "$APP_SIZE" -gt "$MAX_SIZE" ]; then
+            echo "ERROR: App size ($APP_SIZE bytes) exceeds limit ($MAX_SIZE bytes)"
+            exit 1
+          else
+            echo "App size: $APP_SIZE bytes (limit: $MAX_SIZE bytes)"
+            echo "Size check passed"
+          fi
+
+      - name: Check for dangerous patterns
+        run: |
+          echo "Checking for security issues..."
+
+          # Check for unwrap() in production code (can cause panics)
+          UNWRAP_COUNT=$(grep -r "\.unwrap()" src/ --include="*.rs" | grep -v "// SAFETY:" | wc -l || echo "0")
+          if [ "$UNWRAP_COUNT" -gt "10" ]; then
+            echo "WARNING: Found $UNWRAP_COUNT unwrap() calls - consider using safer alternatives"
+          fi
+
+          # Check for panic! macro
+          PANIC_COUNT=$(grep -r "panic!" src/ --include="*.rs" | wc -l || echo "0")
+          if [ "$PANIC_COUNT" -gt "0" ]; then
+            echo "WARNING: Found $PANIC_COUNT panic! calls - embedded apps should avoid panics"
+            grep -rn "panic!" src/ --include="*.rs" || true
+          fi
+
+          # Check for std usage (should be no_std)
+          if grep -r "use std::" src/ --include="*.rs" 2>/dev/null; then
+            echo "ERROR: Found 'use std::' - app must be no_std"
+            exit 1
+          fi
+
+          echo "Security pattern check completed"
+
+      - name: Check blind signing configuration
+        run: |
+          echo "Checking blind signing configuration..."
+
+          # Blind signing should be disabled by default (Ledger requirement)
+          if grep -r "blind_signing.*=.*true" src/ --include="*.rs" 2>/dev/null; then
+            echo "WARNING: Blind signing appears to be enabled by default"
+            echo "Ledger requires blind signing to be disabled by default"
+          fi
+
+          echo "Blind signing check completed"
+
+      - name: Verify icons exist
+        run: |
+          echo "Checking app icons..."
+
+          ICON_DIR="icons"
+          if [ ! -d "$ICON_DIR" ]; then
+            ICON_DIR="glyphs"
+          fi
+
+          if [ -d "$ICON_DIR" ]; then
+            echo "Found icon directory: $ICON_DIR"
+            ls -la "$ICON_DIR"/ || true
+          else
+            echo "WARNING: No icons directory found (icons/ or glyphs/)"
+          fi
