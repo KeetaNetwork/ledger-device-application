@@ -6,14 +6,29 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Ledger functionality for Keetanetwork blockchain"
+description = "Ledger hardware wallet transport and integration for Keeta Network"
 
 [dependencies]
 keetanetwork-error = { version = "0.1.0", path = "../keetanetwork-error" }
-keetanetwork-block = { version = "0.1.0", path = "../keetanetwork-block" }
+keetanetwork-account = { version = "0.1.0", path = "../keetanetwork-account" }
+keetanetwork-crypto = { version = "0.1.0", path = "../keetanetwork-crypto" }
 snafu = { workspace = true }
 
+# Transport dependencies
+hidapi = { version = "2.6", optional = true }
+tokio = { version = "1", features = ["sync"], optional = true }
+async-trait = { version = "0.1", optional = true }
+
+# Serialization
+hex = "0.4"
+
 [dev-dependencies]
+tokio = { version = "1", features = ["full"] }
+
+[features]
+default = ["usb"]
+usb = ["hidapi"]
+async = ["tokio", "async-trait"]
 
 [lib]
 name = "keetanetwork_ledger"
