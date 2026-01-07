@@ -38,7 +38,8 @@ numtoa = "0.2"
 hex = { version = "0.4", default-features = false, features = ["alloc"] }
 
 # ASN.1 DER parsing (RustCrypto - battle-tested, fuzzed)
-der = { version = "0.7", default-features = false }
+# Exact version pinned for reproducible builds in security-critical firmware
+der = { version = "=0.7.10", default-features = false }
 
 [dev-dependencies]
 # Testing dependencies (only used on host)
