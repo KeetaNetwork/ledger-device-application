@@ -11,6 +11,7 @@
 
 extern crate alloc;
 
+mod crypto;
 mod handlers;
 mod parser;
 
