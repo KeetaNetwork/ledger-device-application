@@ -106,9 +106,9 @@ pub fn handler_sign_tx(comm: &mut Comm, tx_ctx: &mut TxContext) -> Result<(), Re
 				tx_ctx.raw_tx_len = new_len;
 			}
 
-			// Parse P2 for hash mode
+			// Parse P2 for hash mode - reject invalid values
 			let p2 = header.p2;
-			let hash_mode = HashMode::try_from(p2).unwrap_or(HashMode::Sha3_256);
+			let hash_mode = HashMode::try_from(p2)?;
 
 			// Parse and display transaction for clear signing
 			let tx_data = &tx_ctx.raw_tx[..tx_ctx.raw_tx_len];

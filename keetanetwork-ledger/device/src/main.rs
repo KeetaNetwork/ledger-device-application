@@ -59,7 +59,7 @@ pub enum Algorithm {
     #[default]
     Secp256k1 = 0x00,
     Ed25519 = 0x01,
-    Secp256r1 = 0x06,
+    Secp256r1 = 0x02,
 }
 
 impl TryFrom<u8> for Algorithm {
@@ -69,7 +69,7 @@ impl TryFrom<u8> for Algorithm {
         match value {
             0x00 => Ok(Algorithm::Secp256k1),
             0x01 => Ok(Algorithm::Ed25519),
-            0x06 => Ok(Algorithm::Secp256r1),
+            0x02 => Ok(Algorithm::Secp256r1),
             _ => Err(StatusWords::BadP1P2),
         }
     }
