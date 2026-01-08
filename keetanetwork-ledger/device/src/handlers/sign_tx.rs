@@ -7,7 +7,7 @@ use crate::crypto::{der_to_raw_signature, normalize_low_s};
 use crate::parser::{DisplayFormatter, KeetaBlock};
 use crate::{Algorithm, TxContext};
 use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1, SeedDerive};
-use ledger_device_sdk::hash::{sha2::Sha2_256, sha3::Keccak256, HashInit};
+use ledger_device_sdk::hash::{sha2::Sha2_256, sha3::Sha3_256, HashInit};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::ui::bitmaps::{CROSSMARK, EYE, VALIDATE_14};
 use ledger_device_sdk::ui::gadgets::{Field, MultiFieldReview};
@@ -16,7 +16,7 @@ use ledger_device_sdk::ui::gadgets::{Field, MultiFieldReview};
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum HashMode {
-	/// SHA3-256 (Keccak256) - default for Keeta transactions
+	/// SHA3-256 (NIST standard) - default for Keeta transactions
 	#[default]
 	Sha3_256 = 0x00,
 	/// Raw mode - input is already a 32-byte hash
@@ -134,8 +134,8 @@ pub fn handler_sign_tx(comm: &mut Comm, tx_ctx: &mut TxContext) -> Result<(), Re
 			let message_hash: [u8; 32] = match hash_mode {
 				HashMode::Sha3_256 => {
 					let mut hash = [0u8; 32];
-					let mut keccak = Keccak256::new();
-					let _ = keccak.hash(&tx_ctx.raw_tx[..tx_ctx.raw_tx_len], &mut hash);
+					let mut sha3 = Sha3_256::new();
+					let _ = sha3.hash(&tx_ctx.raw_tx[..tx_ctx.raw_tx_len], &mut hash);
 					hash
 				}
 				HashMode::Sha2_256 => {
@@ -299,8 +299,8 @@ fn show_clear_signing_review(block: &KeetaBlock) -> Result<bool, Reply> {
 fn show_blind_signing_review(tx_data: &[u8]) -> Result<bool, Reply> {
 	// Hash the data for display
 	let mut hash = [0u8; 32];
-	let mut keccak = Keccak256::new();
-	let _ = keccak.hash(tx_data, &mut hash);
+	let mut sha3 = Sha3_256::new();
+	let _ = sha3.hash(tx_data, &mut hash);
 
 	// Format hash as hex (first 8 bytes)
 	let mut hash_hex = [0u8; 19]; // "0x" + 16 hex chars + "..."
