@@ -5,7 +5,7 @@ import pytest
 
 
 def test_get_public_key_secp256k1(speculos_client, keeta_apdu, bip44_path):
-    """GET_PUBLIC_KEY with secp256k1 should return valid EC pubkey."""
+    """GET_PUBLIC_KEY with secp256k1 should return compressed 33-byte pubkey."""
     path_data = bip44_path(coin_type=12345, account=0, change=0, index=0)
 
     data, sw = speculos_client.send_apdu(
@@ -18,21 +18,17 @@ def test_get_public_key_secp256k1(speculos_client, keeta_apdu, bip44_path):
 
     assert sw == keeta_apdu.SW_OK, f"Expected SW_OK, got 0x{sw:04X}"
 
-    # Response format: [pubkey_len (1 byte)] [pubkey (33 or 65 bytes)]
+    # Response format: [pubkey_len (1 byte)] [pubkey (33 bytes compressed)]
     assert len(data) >= 2, f"Response too short: {len(data)} bytes"
 
     pubkey_len = data[0]
-    # Accept either compressed (33) or uncompressed (65) format
-    assert pubkey_len in (33, 65), f"Expected 33 or 65-byte pubkey, got {pubkey_len}"
+    # Expect compressed format (33 bytes)
+    assert pubkey_len == 33, f"Expected 33-byte compressed pubkey, got {pubkey_len}"
 
     pubkey = data[1:1+pubkey_len]
 
-    if pubkey_len == 33:
-        # Compressed pubkey should start with 0x02 or 0x03
-        assert pubkey[0] in (0x02, 0x03), f"Invalid compressed pubkey prefix: 0x{pubkey[0]:02X}"
-    else:
-        # Uncompressed pubkey should start with 0x04
-        assert pubkey[0] == 0x04, f"Invalid uncompressed pubkey prefix: 0x{pubkey[0]:02X}"
+    # Compressed pubkey should start with 0x02 or 0x03
+    assert pubkey[0] in (0x02, 0x03), f"Invalid compressed pubkey prefix: 0x{pubkey[0]:02X}"
 
     print(f"secp256k1 public key ({pubkey_len} bytes): {pubkey.hex()}")
 
@@ -199,7 +195,7 @@ def test_get_public_key_ed25519_deterministic(speculos_client, keeta_apdu, bip44
 
 # Secp256r1 tests
 def test_get_public_key_secp256r1(speculos_client, keeta_apdu, bip44_path):
-    """GET_PUBLIC_KEY with secp256r1 should return 33-byte compressed pubkey."""
+    """GET_PUBLIC_KEY with secp256r1 should return compressed 33-byte pubkey."""
     path_data = bip44_path(coin_type=12345, account=0, change=0, index=0)
 
     data, sw = speculos_client.send_apdu(
@@ -212,21 +208,17 @@ def test_get_public_key_secp256r1(speculos_client, keeta_apdu, bip44_path):
 
     assert sw == keeta_apdu.SW_OK, f"Expected SW_OK, got 0x{sw:04X}"
 
-    # Response format: [pubkey_len (1 byte)] [pubkey (33 or 65 bytes)] [address_len] [address]
+    # Response format: [pubkey_len (1 byte)] [pubkey (33 bytes compressed)] [address_len] [address]
     assert len(data) >= 34, f"Response too short: {len(data)} bytes"
 
     pubkey_len = data[0]
-    # Accept either compressed (33) or uncompressed (65) format
-    assert pubkey_len in (33, 65), f"Expected 33 or 65-byte pubkey, got {pubkey_len}"
+    # Expect compressed format (33 bytes)
+    assert pubkey_len == 33, f"Expected 33-byte compressed pubkey, got {pubkey_len}"
 
     pubkey = data[1:1+pubkey_len]
 
-    if pubkey_len == 33:
-        # Compressed pubkey should start with 0x02 or 0x03
-        assert pubkey[0] in (0x02, 0x03), f"Invalid compressed pubkey prefix: 0x{pubkey[0]:02X}"
-    else:
-        # Uncompressed pubkey should start with 0x04
-        assert pubkey[0] == 0x04, f"Invalid uncompressed pubkey prefix: 0x{pubkey[0]:02X}"
+    # Compressed pubkey should start with 0x02 or 0x03
+    assert pubkey[0] in (0x02, 0x03), f"Invalid compressed pubkey prefix: 0x{pubkey[0]:02X}"
 
     print(f"secp256r1 public key ({pubkey_len} bytes): {pubkey.hex()}")
 
@@ -288,7 +280,7 @@ class TestAPDUResponseFormat:
     """Tests for APDU response format: pubkey_len || pubkey || address_len || address"""
 
     def test_response_format_secp256k1(self, speculos_client, keeta_apdu, bip44_path):
-        """Verify GET_PUBLIC_KEY secp256k1 response format."""
+        """Verify GET_PUBLIC_KEY secp256k1 response format (compressed key)."""
         path_data = bip44_path(coin_type=12345, account=0, change=0, index=0)
 
         data, sw = speculos_client.send_apdu(
@@ -304,15 +296,16 @@ class TestAPDUResponseFormat:
         # Parse response: pubkey_len || pubkey || address_len || address
         offset = 0
 
-        # 1. pubkey_len (1 byte)
+        # 1. pubkey_len (1 byte) - compressed key is 33 bytes
         pubkey_len = data[offset]
         offset += 1
-        assert pubkey_len in (33, 65), f"Invalid pubkey_len: {pubkey_len}"
+        assert pubkey_len == 33, f"Expected compressed pubkey_len=33, got {pubkey_len}"
 
-        # 2. pubkey (pubkey_len bytes)
+        # 2. pubkey (33 bytes compressed)
         pubkey = data[offset:offset + pubkey_len]
         offset += pubkey_len
         assert len(pubkey) == pubkey_len
+        assert pubkey[0] in (0x02, 0x03), f"Invalid compressed prefix: 0x{pubkey[0]:02X}"
 
         # 3. address_len (1 byte)
         assert offset < len(data), "Response missing address_len"
@@ -328,8 +321,8 @@ class TestAPDUResponseFormat:
         # Verify address starts with "keeta_"
         assert address[:6] == b"keeta_", f"Address should start with 'keeta_', got {address[:6]}"
 
-        # Total length should be: 1 + pubkey_len + 1 + 64
-        expected_len = 1 + pubkey_len + 1 + 64
+        # Total length should be: 1 + 33 + 1 + 64 = 99 bytes
+        expected_len = 1 + 33 + 1 + 64
         assert len(data) == expected_len, f"Expected {expected_len} bytes, got {len(data)}"
 
         print(f"secp256k1 response format: OK")
@@ -382,7 +375,7 @@ class TestAPDUResponseFormat:
         print(f"  address (64 bytes): {address.decode('ascii', errors='replace')}")
 
     def test_response_format_secp256r1(self, speculos_client, keeta_apdu, bip44_path):
-        """Verify GET_PUBLIC_KEY secp256r1 response format."""
+        """Verify GET_PUBLIC_KEY secp256r1 response format (compressed key)."""
         path_data = bip44_path(coin_type=12345, account=0, change=0, index=0)
 
         data, sw = speculos_client.send_apdu(
@@ -398,14 +391,15 @@ class TestAPDUResponseFormat:
         # Parse response
         offset = 0
 
-        # 1. pubkey_len (1 byte)
+        # 1. pubkey_len (1 byte) - compressed key is 33 bytes
         pubkey_len = data[offset]
         offset += 1
-        assert pubkey_len in (33, 65), f"Invalid pubkey_len: {pubkey_len}"
+        assert pubkey_len == 33, f"Expected compressed pubkey_len=33, got {pubkey_len}"
 
-        # 2. pubkey
+        # 2. pubkey (33 bytes compressed)
         pubkey = data[offset:offset + pubkey_len]
         offset += pubkey_len
+        assert pubkey[0] in (0x02, 0x03), f"Invalid compressed prefix: 0x{pubkey[0]:02X}"
 
         # 3. address_len (1 byte)
         address_len = data[offset]
@@ -416,8 +410,8 @@ class TestAPDUResponseFormat:
         address = data[offset:offset + address_len]
         assert address[:6] == b"keeta_"
 
-        # Total: 1 + pubkey_len + 1 + 64
-        expected_len = 1 + pubkey_len + 1 + 64
+        # Total: 1 + 33 + 1 + 64 = 99 bytes
+        expected_len = 1 + 33 + 1 + 64
         assert len(data) == expected_len
 
         print(f"secp256r1 response format: OK")
@@ -530,8 +524,8 @@ class TestPathParsingIntegration:
 
         assert sw == keeta_apdu.SW_OK
         pubkey_len = data[0]
-        # secp256k1 returns 33 or 65 bytes
-        assert pubkey_len in (33, 65)
+        # secp256k1 returns compressed 33-byte key
+        assert pubkey_len == 33
 
     def test_algorithm_byte_ed25519_explicit(self, speculos_client, keeta_apdu, bip44_path):
         """Explicit algorithm byte 0x01 should select Ed25519."""
@@ -566,8 +560,8 @@ class TestPathParsingIntegration:
 
         assert sw == keeta_apdu.SW_OK
         pubkey_len = data[0]
-        # secp256r1 returns 33 or 65 bytes
-        assert pubkey_len in (33, 65)
+        # secp256r1 returns compressed 33-byte key
+        assert pubkey_len == 33
 
     def test_invalid_algorithm_rejected(self, speculos_client, keeta_apdu, bip44_path):
         """Invalid algorithm value should be rejected."""

@@ -9,8 +9,6 @@
 #![no_std]
 #![no_main]
 
-extern crate alloc;
-
 mod crypto;
 mod handlers;
 mod parser;

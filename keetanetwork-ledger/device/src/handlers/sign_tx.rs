@@ -45,7 +45,11 @@ const MAX_TX_SIZE: usize = 510;
 pub fn handler_sign_tx(comm: &mut Comm, tx_ctx: &mut TxContext) -> Result<(), Reply> {
 	let header = comm.get_apdu_metadata();
 	let p1 = header.p1;
+	let p2 = header.p2;
 	let data = comm.get_data()?;
+
+	// Validate P2 (hash mode) on all chunks - reject invalid values early
+	let hash_mode = HashMode::try_from(p2)?;
 
 	// P1 indicates chunk type:
 	// 0x00 = first chunk (includes path)
@@ -105,10 +109,6 @@ pub fn handler_sign_tx(comm: &mut Comm, tx_ctx: &mut TxContext) -> Result<(), Re
 				tx_ctx.raw_tx[tx_ctx.raw_tx_len..new_len].copy_from_slice(data);
 				tx_ctx.raw_tx_len = new_len;
 			}
-
-			// Parse P2 for hash mode - reject invalid values
-			let p2 = header.p2;
-			let hash_mode = HashMode::try_from(p2)?;
 
 			// Parse and display transaction for clear signing
 			let tx_data = &tx_ctx.raw_tx[..tx_ctx.raw_tx_len];

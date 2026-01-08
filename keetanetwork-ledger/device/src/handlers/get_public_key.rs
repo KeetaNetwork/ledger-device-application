@@ -2,7 +2,6 @@
 //!
 //! Derives and returns a public key/address for a BIP32 path.
 
-use alloc::vec::Vec;
 use crate::{Algorithm, TxContext};
 use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1, SeedDerive};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
@@ -53,6 +52,20 @@ fn generate_address(pubkey: &[u8], _algorithm: Algorithm) -> [u8; 64] {
     address
 }
 
+/// Compress an uncompressed secp256k1/secp256r1 public key (65 bytes -> 33 bytes)
+///
+/// Uncompressed format: 0x04 || X (32 bytes) || Y (32 bytes)
+/// Compressed format: 0x02/0x03 || X (32 bytes)
+/// - 0x02 if Y is even, 0x03 if Y is odd
+fn compress_pubkey(uncompressed: &[u8], compressed: &mut [u8; 33]) {
+    // Prefix: 0x02 if Y is even, 0x03 if Y is odd
+    // Y's parity is determined by its last byte's LSB
+    let y_is_odd = uncompressed[64] & 1 == 1;
+    compressed[0] = if y_is_odd { 0x03 } else { 0x02 };
+    // Copy X coordinate (bytes 1-32 of uncompressed key)
+    compressed[1..33].copy_from_slice(&uncompressed[1..33]);
+}
+
 /// Handle GET_PUBLIC_KEY/GET_ADDRESS command
 pub fn handler_get_public_key(
     comm: &mut Comm,
@@ -73,23 +86,30 @@ pub fn handler_get_public_key(
     tx_ctx.path = path;
     tx_ctx.algorithm = algorithm;
 
-    // Derive key based on algorithm
-    let pubkey: Vec<u8> = match algorithm {
+    // Derive key based on algorithm (use fixed buffer to avoid heap allocation)
+    let mut pubkey = [0u8; 33]; // Compressed secp256k1/r1 or Ed25519
+    let pubkey_len: usize = match algorithm {
         Algorithm::Secp256k1 => {
             let key = Secp256k1::derive_from_path(&path);
             match key.public_key() {
-                Ok(pk) => pk.pubkey.to_vec(),
+                Ok(pk) => {
+                    // Compress the 65-byte uncompressed key to 33 bytes
+                    let mut compressed = [0u8; 33];
+                    compress_pubkey(&pk.pubkey, &mut compressed);
+                    pubkey[..33].copy_from_slice(&compressed);
+                    33
+                }
                 Err(_) => return Err(StatusWords::Unknown.into()),
             }
         }
         Algorithm::Ed25519 => {
             let key = Ed25519::derive_from_path(&path);
             match key.public_key() {
-                // Ed25519 public keys are 32 bytes
                 Ok(pk) => {
                     let bytes = pk.as_ref();
-                    // Take only the first 32 bytes (Ed25519 key size)
-                    bytes[..32].to_vec()
+                    // Ed25519 public keys are already 32 bytes (no compression needed)
+                    pubkey[..32].copy_from_slice(&bytes[..32]);
+                    32
                 }
                 Err(_) => return Err(StatusWords::Unknown.into()),
             }
@@ -97,21 +117,27 @@ pub fn handler_get_public_key(
         Algorithm::Secp256r1 => {
             let key = Secp256r1::derive_from_path(&path);
             match key.public_key() {
-                Ok(pk) => pk.pubkey.to_vec(),
+                Ok(pk) => {
+                    // Compress the 65-byte uncompressed key to 33 bytes
+                    let mut compressed = [0u8; 33];
+                    compress_pubkey(&pk.pubkey, &mut compressed);
+                    pubkey[..33].copy_from_slice(&compressed);
+                    33
+                }
                 Err(_) => return Err(StatusWords::Unknown.into()),
             }
         }
     };
 
     // Generate address
-    let address = generate_address(&pubkey, algorithm);
+    let address = generate_address(&pubkey[..pubkey_len], algorithm);
 
     // TODO: Display on device if requested (requires BAGL UI for Nano S+)
     // For now, skip display confirmation
 
     // Build response: pubkey_len || pubkey || address_len || address
-    comm.append(&[pubkey.len() as u8]);
-    comm.append(&pubkey);
+    comm.append(&[pubkey_len as u8]);
+    comm.append(&pubkey[..pubkey_len]);
     comm.append(&[address.len() as u8]);
     comm.append(&address);
 
@@ -313,5 +339,67 @@ mod tests {
         // This test documents current behavior
         assert_eq!(addr_k1, addr_r1);
         assert_eq!(addr_r1, addr_ed);
+    }
+
+    // ============================================================================
+    // Public Key Compression Tests
+    // ============================================================================
+
+    #[test]
+    fn test_compress_pubkey_even_y() {
+        // Uncompressed key with even Y (last byte even)
+        let mut uncompressed = [0u8; 65];
+        uncompressed[0] = 0x04; // Uncompressed prefix
+        uncompressed[1..33].copy_from_slice(&[0x11u8; 32]); // X coordinate
+        uncompressed[33..65].copy_from_slice(&[0x22u8; 32]); // Y coordinate (even)
+        uncompressed[64] = 0x02; // Y is even
+
+        let mut compressed = [0u8; 33];
+        compress_pubkey(&uncompressed, &mut compressed);
+
+        assert_eq!(compressed[0], 0x02); // Even Y prefix
+        assert_eq!(&compressed[1..33], &[0x11u8; 32]); // X coordinate preserved
+    }
+
+    #[test]
+    fn test_compress_pubkey_odd_y() {
+        // Uncompressed key with odd Y (last byte odd)
+        let mut uncompressed = [0u8; 65];
+        uncompressed[0] = 0x04; // Uncompressed prefix
+        uncompressed[1..33].copy_from_slice(&[0xABu8; 32]); // X coordinate
+        uncompressed[33..65].copy_from_slice(&[0xCDu8; 32]); // Y coordinate
+        uncompressed[64] = 0x03; // Y is odd
+
+        let mut compressed = [0u8; 33];
+        compress_pubkey(&uncompressed, &mut compressed);
+
+        assert_eq!(compressed[0], 0x03); // Odd Y prefix
+        assert_eq!(&compressed[1..33], &[0xABu8; 32]); // X coordinate preserved
+    }
+
+    #[test]
+    fn test_compress_pubkey_known_vector() {
+        // Known test vector (example uncompressed secp256k1 point)
+        let uncompressed: [u8; 65] = [
+            0x04, // Uncompressed prefix
+            // X coordinate (32 bytes)
+            0x79, 0xBE, 0x66, 0x7E, 0xF9, 0xDC, 0xBB, 0xAC,
+            0x55, 0xA0, 0x62, 0x95, 0xCE, 0x87, 0x0B, 0x07,
+            0x02, 0x9B, 0xFC, 0xDB, 0x2D, 0xCE, 0x28, 0xD9,
+            0x59, 0xF2, 0x81, 0x5B, 0x16, 0xF8, 0x17, 0x98,
+            // Y coordinate (32 bytes) - this is the generator point G
+            0x48, 0x3A, 0xDA, 0x77, 0x26, 0xA3, 0xC4, 0x65,
+            0x5D, 0xA4, 0xFB, 0xFC, 0x0E, 0x11, 0x08, 0xA8,
+            0xFD, 0x17, 0xB4, 0x48, 0xA6, 0x85, 0x54, 0x19,
+            0x9C, 0x47, 0xD0, 0x8F, 0xFB, 0x10, 0xD4, 0xB8, // Last byte even
+        ];
+
+        let mut compressed = [0u8; 33];
+        compress_pubkey(&uncompressed, &mut compressed);
+
+        // Y's last byte (0xB8) is even, so prefix should be 0x02
+        assert_eq!(compressed[0], 0x02);
+        // X coordinate should be preserved
+        assert_eq!(&compressed[1..33], &uncompressed[1..33]);
     }
 }

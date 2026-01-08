@@ -33,18 +33,18 @@ pub fn der_to_raw_signature(der_sig: &[u8], sig_len: usize) -> Result<[u8; 64], 
 		return Err(SignatureError::InvalidDer);
 	}
 
-	// Skip the SEQUENCE header and read the content
-	let seq_bytes: der::asn1::Any = reader.decode().map_err(|_| SignatureError::InvalidDer)?;
+	// Skip the SEQUENCE header and read the content (zero-copy reference)
+	let seq_bytes: der::asn1::AnyRef = reader.decode().map_err(|_| SignatureError::InvalidDer)?;
 	let mut seq_reader =
 		SliceReader::new(seq_bytes.value()).map_err(|_| SignatureError::InvalidDer)?;
 
-	// Parse R as unsigned integer (owned Uint with alloc)
-	let r_uint: der::asn1::Uint =
+	// Parse R as unsigned integer (zero-copy reference, no alloc needed)
+	let r_uint: der::asn1::UintRef =
 		seq_reader.decode().map_err(|_| SignatureError::InvalidDer)?;
 	let r_bytes = r_uint.as_bytes();
 
-	// Parse S as unsigned integer
-	let s_uint: der::asn1::Uint =
+	// Parse S as unsigned integer (zero-copy reference, no alloc needed)
+	let s_uint: der::asn1::UintRef =
 		seq_reader.decode().map_err(|_| SignatureError::InvalidDer)?;
 	let s_bytes = s_uint.as_bytes();
 

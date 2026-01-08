@@ -172,9 +172,6 @@ name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
-dependencies = [
- "zeroize",
-]
 
 [[package]]
 name = "either"
@@ -260,12 +257,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hex"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
-
-[[package]]
 name = "image"
 version = "0.24.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -317,7 +308,6 @@ name = "keeta-ledger-app"
 version = "0.1.0"
 dependencies = [
  "der",
- "hex",
  "include_gif",
  "ledger_device_sdk",
  "numtoa",
