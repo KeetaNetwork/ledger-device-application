@@ -2,6 +2,7 @@
 //!
 //! Provides DER to raw format conversion and low-S normalization.
 
+use crate::Algorithm;
 use der::{Reader, SliceReader};
 
 /// Signature conversion error
@@ -71,28 +72,50 @@ pub fn der_to_raw_signature(der_sig: &[u8], sig_len: usize) -> Result<[u8; 64], 
 /// BIP-62 requires "low-S" where s <= n/2.
 ///
 /// This function modifies the signature in-place if s > n/2.
-pub fn normalize_low_s(sig: &mut [u8; 64]) {
+/// Ed25519 signatures don't have this malleability, so this is a no-op for Ed25519.
+pub fn normalize_low_s(sig: &mut [u8; 64], algorithm: Algorithm) {
 	// Secp256k1 curve order n
-	const N: [u8; 32] = [
+	const SECP256K1_N: [u8; 32] = [
 		0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
 		0xFE, 0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36,
 		0x41, 0x41,
 	];
 
-	// n/2 (half the curve order)
-	const HALF_N: [u8; 32] = [
+	// Secp256k1 n/2 (half the curve order)
+	const SECP256K1_HALF_N: [u8; 32] = [
 		0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
 		0xFF, 0x5D, 0x57, 0x6E, 0x73, 0x57, 0xA4, 0x50, 0x1D, 0xDF, 0xE9, 0x2F, 0x46, 0x68, 0x1B,
 		0x20, 0xA0,
 	];
 
+	// Secp256r1 (P-256) curve order n
+	const SECP256R1_N: [u8; 32] = [
+		0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		0xFF, 0xBC, 0xE6, 0xFA, 0xAD, 0xA7, 0x17, 0x9E, 0x84, 0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63,
+		0x25, 0x51,
+	];
+
+	// Secp256r1 n/2 (half the curve order)
+	const SECP256R1_HALF_N: [u8; 32] = [
+		0x7F, 0xFF, 0xFF, 0xFF, 0x80, 0x00, 0x00, 0x00, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+		0xFF, 0xDE, 0x73, 0x7D, 0x56, 0xD3, 0x8B, 0xCF, 0x42, 0x79, 0xDC, 0xE5, 0x61, 0x7E, 0x31,
+		0x92, 0xA8,
+	];
+
+	// Select curve constants based on algorithm
+	let (n, half_n): (&[u8; 32], &[u8; 32]) = match algorithm {
+		Algorithm::Secp256k1 => (&SECP256K1_N, &SECP256K1_HALF_N),
+		Algorithm::Secp256r1 => (&SECP256R1_N, &SECP256R1_HALF_N),
+		Algorithm::Ed25519 => return, // Ed25519 doesn't need low-S normalization
+	};
+
 	let s = &sig[32..64];
 
 	// Check if s > n/2
-	if compare_be(s, &HALF_N) > 0 {
+	if compare_be(s, half_n) > 0 {
 		// s = n - s
 		let mut new_s = [0u8; 32];
-		subtract_be(&N, s, &mut new_s);
+		subtract_be(n, s, &mut new_s);
 		sig[32..64].copy_from_slice(&new_s);
 	}
 }
@@ -363,6 +386,7 @@ mod tests {
 
 	mod low_s_normalization {
 		use super::*;
+		use crate::Algorithm;
 
 		// Secp256k1 curve order n
 		const N: [u8; 32] = [
@@ -385,7 +409,7 @@ mod tests {
 			sig[63] = 1;
 
 			let original = sig;
-			normalize_low_s(&mut sig);
+			normalize_low_s(&mut sig, Algorithm::Secp256k1);
 
 			assert_eq!(sig, original, "s=1 should remain unchanged");
 		}
@@ -397,7 +421,7 @@ mod tests {
 			sig[32..64].copy_from_slice(&HALF_N);
 
 			let original = sig;
-			normalize_low_s(&mut sig);
+			normalize_low_s(&mut sig, Algorithm::Secp256k1);
 
 			assert_eq!(sig, original, "s=n/2 should remain unchanged");
 		}
@@ -419,7 +443,7 @@ mod tests {
 			}
 
 			let original_s = sig[32..64].to_vec();
-			normalize_low_s(&mut sig);
+			normalize_low_s(&mut sig, Algorithm::Secp256k1);
 
 			// s should have changed
 			assert_ne!(&sig[32..64], original_s.as_slice(), "s > n/2 should be normalized");
@@ -449,7 +473,7 @@ mod tests {
 				}
 			}
 
-			normalize_low_s(&mut sig);
+			normalize_low_s(&mut sig, Algorithm::Secp256k1);
 
 			// After normalization: new_s = n - (n-1) = 1
 			assert_eq!(sig[63], 1, "n - (n-1) should equal 1");
@@ -471,7 +495,7 @@ mod tests {
 			sig[63] -= 1; // n - 1
 
 			let original_r: [u8; 32] = sig[0..32].try_into().unwrap();
-			normalize_low_s(&mut sig);
+			normalize_low_s(&mut sig, Algorithm::Secp256k1);
 
 			assert_eq!(&sig[0..32], &original_r, "r value should never be modified");
 		}
@@ -483,7 +507,7 @@ mod tests {
 			let mut sig = [0u8; 64];
 			sig[32] = 0x80;
 
-			normalize_low_s(&mut sig);
+			normalize_low_s(&mut sig, Algorithm::Secp256k1);
 
 			// Result should be n - s
 			// Since s = 0x80...00, result = n - 0x80...00
@@ -492,6 +516,18 @@ mod tests {
 				compare_be(&sig[32..64], &HALF_N) <= 0,
 				"result should be low-S"
 			);
+		}
+
+		#[test]
+		fn test_ed25519_no_normalization() {
+			// Ed25519 should not modify the signature at all
+			let mut sig = [0u8; 64];
+			sig[32] = 0xFF; // High S value that would normally be normalized
+
+			let original = sig;
+			normalize_low_s(&mut sig, Algorithm::Ed25519);
+
+			assert_eq!(sig, original, "Ed25519 should not modify signature");
 		}
 	}
 

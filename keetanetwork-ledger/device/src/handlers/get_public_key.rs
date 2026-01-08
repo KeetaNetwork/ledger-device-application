@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 use crate::{Algorithm, TxContext};
-use ledger_device_sdk::ecc::{Secp256k1, SeedDerive};
+use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1, SeedDerive};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 
 /// Parse BIP32 path from APDU data
@@ -82,9 +82,19 @@ pub fn handler_get_public_key(
                 Err(_) => return Err(StatusWords::Unknown.into()),
             }
         }
-        _ => {
-            // For now, only secp256k1 is fully implemented
-            return Err(StatusWords::BadIns.into());
+        Algorithm::Ed25519 => {
+            let key = Ed25519::derive_from_path(&path);
+            match key.public_key() {
+                Ok(pk) => pk.as_ref().to_vec(),
+                Err(_) => return Err(StatusWords::Unknown.into()),
+            }
+        }
+        Algorithm::Secp256r1 => {
+            let key = Secp256r1::derive_from_path(&path);
+            match key.public_key() {
+                Ok(pk) => pk.pubkey.to_vec(),
+                Err(_) => return Err(StatusWords::Unknown.into()),
+            }
         }
     };
 

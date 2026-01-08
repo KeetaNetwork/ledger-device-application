@@ -178,7 +178,7 @@ pub fn handler_sign_tx(comm: &mut Comm, tx_ctx: &mut TxContext) -> Result<(), Re
 					};
 
 					// Apply low-S normalization (BIP-62)
-					normalize_low_s(&mut raw_sig);
+					normalize_low_s(&mut raw_sig, Algorithm::Secp256k1);
 
 					(raw_sig, parity as u8)
 				}
@@ -202,7 +202,7 @@ pub fn handler_sign_tx(comm: &mut Comm, tx_ctx: &mut TxContext) -> Result<(), Re
 					};
 
 					// Apply low-S normalization
-					normalize_low_s(&mut raw_sig);
+					normalize_low_s(&mut raw_sig, Algorithm::Secp256r1);
 
 					(raw_sig, parity as u8)
 				}
