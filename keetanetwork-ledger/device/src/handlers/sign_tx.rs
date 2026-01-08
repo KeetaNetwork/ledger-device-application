@@ -39,7 +39,7 @@ impl TryFrom<u8> for HashMode {
 }
 
 /// Maximum transaction size
-const MAX_TX_SIZE: usize = 510;
+const MAX_TX_SIZE: usize = 512;
 
 /// Handle SIGN_TX command
 pub fn handler_sign_tx(comm: &mut Comm, tx_ctx: &mut TxContext) -> Result<(), Reply> {
@@ -534,7 +534,7 @@ mod tests {
 			// while fitting in device memory constraints
 			assert!(MAX_TX_SIZE >= 256, "should handle medium transactions");
 			assert!(MAX_TX_SIZE <= 1024, "should not exceed memory limits");
-			assert_eq!(MAX_TX_SIZE, 510, "expected value");
+			assert_eq!(MAX_TX_SIZE, 512, "expected value");
 		}
 	}
 }
