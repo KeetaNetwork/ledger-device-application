@@ -13,7 +13,7 @@ mod handlers;
 use handlers::get_version::handler_get_version;
 use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
 
-/// Set up the panic handler for the Ledger embedded environment
+// Set up the panic handler for the Ledger embedded environment
 ledger_device_sdk::set_panic!(ledger_device_sdk::exiting_panic);
 
 /// APDU Class byte for Keeta application
@@ -41,7 +41,7 @@ impl TryFrom<ApduHeader> for Ins {
 }
 
 /// Application entry point
-#[no_mangle]
+#[unsafe(no_mangle)]
 extern "C" fn sample_main() {
     let mut comm = Comm::new().set_expected_cla(CLA);
 
