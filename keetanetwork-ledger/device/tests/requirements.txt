@@ -1,6 +1,0 @@
-# Functional test dependencies for Ledger Speculos emulator
-pytest>=7.0.0
-ragger[speculos]>=1.0.0
-ledgercomm>=1.1.0
-ecdsa>=0.18.0
-requests>=2.25.0
