@@ -66,7 +66,7 @@ jobs:
 
       - name: Install test dependencies
         run: |
-          pip install pytest ledgercomm
+          pip install --break-system-packages pytest ledgercomm
 
       - name: Run functional tests
         run: |
@@ -82,7 +82,7 @@ jobs:
 
           # Run tests if they exist
           if [ -d "tests" ] && [ -f "tests/requirements.txt" ]; then
-            pip install -r tests/requirements.txt
+            pip install --break-system-packages -r tests/requirements.txt
             pytest tests/ -v --tb=short
           else
             echo "No functional tests found, running basic APDU test"

@@ -2,6 +2,7 @@
 # This file is used by cargo-ledger and Ledger's build/review process
 
 [app]
+name = "Keeta Network"
 build_directory = "./"
 sdk = "Rust"
 devices = ["nanos+", "nanox", "stax", "flex"]
