@@ -26,38 +26,38 @@ static APP_NAME: &[u8] = b"Keeta Network";
 /// APDU Instructions
 #[repr(u8)]
 pub enum Ins {
-    GetVersion = 0x01,
+	GetVersion = 0x01,
 }
 
 impl TryFrom<ApduHeader> for Ins {
-    type Error = StatusWords;
+	type Error = StatusWords;
 
-    fn try_from(header: ApduHeader) -> Result<Self, Self::Error> {
-        match header.ins {
-            0x01 => Ok(Ins::GetVersion),
-            _ => Err(StatusWords::BadIns),
-        }
-    }
+	fn try_from(header: ApduHeader) -> Result<Self, Self::Error> {
+		match header.ins {
+			0x01 => Ok(Ins::GetVersion),
+			_ => Err(StatusWords::BadIns),
+		}
+	}
 }
 
 /// Application entry point
 #[unsafe(no_mangle)]
 extern "C" fn sample_main() {
-    let mut comm = Comm::new().set_expected_cla(CLA);
+	let mut comm = Comm::new().set_expected_cla(CLA);
 
-    loop {
-        let ins: Ins = comm.next_command();
-        let result = handle_apdu(&mut comm, &ins);
+	loop {
+		let ins: Ins = comm.next_command();
+		let result = handle_apdu(&mut comm, &ins);
 
-        match result {
-            Ok(()) => comm.reply_ok(),
-            Err(sw) => comm.reply(sw),
-        }
-    }
+		match result {
+			Ok(()) => comm.reply_ok(),
+			Err(sw) => comm.reply(sw),
+		}
+	}
 }
 
 fn handle_apdu(comm: &mut Comm, ins: &Ins) -> Result<(), Reply> {
-    match ins {
-        Ins::GetVersion => handler_get_version(comm),
-    }
+	match ins {
+		Ins::GetVersion => handler_get_version(comm),
+	}
 }

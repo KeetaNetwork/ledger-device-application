@@ -24,11 +24,11 @@ pub const VERSION_PATCH: u8 = 0;
 
 /// Handle GET_VERSION command
 pub fn handler_get_version(comm: &mut Comm) -> Result<(), Reply> {
-    // Build version response
-    let flags: u8 = 0x00; // No special flags set
+	// Build version response
+	let flags: u8 = 0x00; // No special flags set
 
-    // Append version info to response
-    comm.append(&[VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, flags]);
+	// Append version info to response
+	comm.append(&[VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, flags]);
 
-    Ok(())
+	Ok(())
 }
