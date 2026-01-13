@@ -30,6 +30,16 @@ class SpeculosClient:
             self.sock.close()
             self.sock = None
 
+    def _recv_exact(self, n: int) -> bytes:
+        """Receive exactly n bytes from socket."""
+        data = b""
+        while len(data) < n:
+            chunk = self.sock.recv(n - len(data))
+            if not chunk:
+                raise ConnectionError("Socket closed")
+            data += chunk
+        return data
+
     def send_apdu(self, cla: int, ins: int, p1: int, p2: int, data: bytes = b"") -> tuple[bytes, int]:
         """Send APDU and return (response_data, status_word)."""
         if data:
@@ -37,13 +47,17 @@ class SpeculosClient:
         else:
             apdu = bytes([cla, ins, p1, p2, 0])
 
-        self.sock.send(len(apdu).to_bytes(4, "big") + apdu)
+        self.sock.sendall(len(apdu).to_bytes(4, "big") + apdu)
 
-        resp_len = int.from_bytes(self.sock.recv(4), "big")
-        response = self.sock.recv(resp_len)
+        # Read length prefix (data length only, SW not included in length)
+        resp_len = int.from_bytes(self._recv_exact(4), "big")
 
-        sw = int.from_bytes(response[-2:], "big")
-        return response[:-2], sw
+        # Read response data
+        response = self._recv_exact(resp_len)
+
+        # Read SW separately (2 bytes after data)
+        sw = int.from_bytes(self._recv_exact(2), "big")
+        return response, sw
 
 
 @pytest.fixture(scope="session")

@@ -3,6 +3,7 @@
 
 [app]
 name = "Keeta Network"
+version = "0.1.0"
 build_directory = "./"
 sdk = "Rust"
 devices = ["nanos+", "nanox", "stax", "flex"]
