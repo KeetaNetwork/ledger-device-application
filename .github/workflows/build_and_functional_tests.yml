@@ -77,41 +77,9 @@ jobs:
             --apdu-port 9999 \
             target/${{ matrix.device }}/release/keeta-ledger-app &
 
-          # Wait for Speculos to start
           sleep 5
-
-          # Run tests if they exist
-          if [ -d "tests" ] && [ -f "tests/requirements.txt" ]; then
-            pip install --break-system-packages -r tests/requirements.txt
-            pytest tests/ -v --tb=short
-          else
-            echo "No functional tests found, running basic APDU test"
-            python3 -c "
-          import socket
-          import time
-
-          # Connect to Speculos APDU port
-          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-          s.connect(('127.0.0.1', 9999))
-
-          # GET_VERSION: E0 01 00 00 00
-          apdu = bytes([0xE0, 0x01, 0x00, 0x00, 0x00])
-          s.send(len(apdu).to_bytes(4, 'big') + apdu)
-
-          # Read response
-          resp_len = int.from_bytes(s.recv(4), 'big')
-          response = s.recv(resp_len)
-
-          print(f'GET_VERSION response: {response.hex()}')
-
-          # Check status word (last 2 bytes should be 9000)
-          sw = int.from_bytes(response[-2:], 'big')
-          assert sw == 0x9000, f'Expected SW 0x9000, got 0x{sw:04X}'
-          print('Basic APDU test PASSED')
-
-          s.close()
-          "
-          fi
+          pip install --break-system-packages -r tests/requirements.txt
+          pytest tests/ -v --tb=short
 
   lint:
     name: Rust Lint
