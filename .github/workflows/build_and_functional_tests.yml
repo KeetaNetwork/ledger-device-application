@@ -45,12 +45,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [nanosplus, nanox]
+        device: [nanox, flex]
         include:
-          - device: nanosplus
-            speculos_model: nanosp
           - device: nanox
             speculos_model: nanox
+          - device: flex
+            speculos_model: flex
     steps:
       - name: Checkout
         uses: actions/checkout@v4
