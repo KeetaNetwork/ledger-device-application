@@ -7,13 +7,13 @@
 //! - P2: 0x00 (unused)
 //! - Data: None
 //!
-//! ## Response
+//! ## Response (4 bytes, Ethereum-style)
+//! - Flags (1 byte):
+//!   - Bit 0: Blind signing enabled
+//!   - Bit 1-7: Reserved
 //! - Major version (1 byte)
 //! - Minor version (1 byte)
 //! - Patch version (1 byte)
-//! - Flags (1 byte):
-//!   - Bit 0: Debug mode enabled
-//!   - Bit 1-7: Reserved
 
 use ledger_device_sdk::io::{Comm, Reply};
 
@@ -22,13 +22,16 @@ pub const VERSION_MAJOR: u8 = 0;
 pub const VERSION_MINOR: u8 = 1;
 pub const VERSION_PATCH: u8 = 0;
 
+/// Capability flags
+const FLAG_BLIND_SIGNING_ENABLED: u8 = 0x01;
+
 /// Handle GET_VERSION command
 pub fn handler_get_version(comm: &mut Comm) -> Result<(), Reply> {
-	// Build version response
-	let flags: u8 = 0x00; // No special flags set
+	// Build flags byte based on app configuration
+	let flags: u8 = 0x00; // TODO: Set FLAG_BLIND_SIGNING_ENABLED when blind signing is enabled
 
-	// Append version info to response
-	comm.append(&[VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH, flags]);
+	// Append response: flags first, then version (Ethereum convention)
+	comm.append(&[flags, VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH]);
 
 	Ok(())
 }

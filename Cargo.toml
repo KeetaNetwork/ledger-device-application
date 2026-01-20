@@ -24,9 +24,18 @@ icon = "icons/keeta_32x32.gif"
 [package.metadata.ledger.flex]
 icon = "icons/keeta_32x32.gif"
 
+[features]
+default = ["device"]
+device = ["dep:ledger_device_sdk", "dep:include_gif"]
+
 [dependencies]
-ledger_device_sdk = "1.18"
-include_gif = "1.2"
+ledger_device_sdk = { version = "1.18", optional = true }
+include_gif = { version = "1.2", optional = true }
+sha3 = "0.10"
+
+[dev-dependencies]
+hex-literal = "0.4"
+keetanetwork-crypto = { path = "../node-rs/keetanetwork-crypto", default-features = false }
 
 [profile.release]
 opt-level = "s"
