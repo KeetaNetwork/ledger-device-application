@@ -5,59 +5,79 @@
 //!
 //! Supported devices: Nano S+, Nano X, Stax, Flex
 
-#![no_std]
-#![no_main]
+#![cfg_attr(feature = "device", no_std)]
+#![cfg_attr(feature = "device", no_main)]
 
+// Only include device-specific modules when building for device
+#[cfg(feature = "device")]
 mod handlers;
 
-use handlers::get_version::handler_get_version;
-use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
+// ============================================================================
+// Device-only code
+// ============================================================================
 
-// Set up the panic handler for the Ledger embedded environment
-ledger_device_sdk::set_panic!(ledger_device_sdk::exiting_panic);
+#[cfg(feature = "device")]
+mod device {
+	use super::handlers::get_version::handler_get_version;
+	use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
 
-/// APDU Class byte for Keeta application
-pub const CLA: u8 = 0xE0;
+	ledger_device_sdk::set_panic!(ledger_device_sdk::exiting_panic);
 
-/// App name for display (forces rodata section creation), I may remove later
-#[used]
-static APP_NAME: &[u8] = b"Keeta Network";
+	/// APDU Class byte for Keeta application
+	pub const CLA: u8 = 0xE0;
 
-/// APDU Instructions
-#[repr(u8)]
-pub enum Ins {
-	GetVersion = 0x01,
-}
+	/// APDU Instructions
+	#[repr(u8)]
+	pub enum Ins {
+		GetVersion = 0x01,
+	}
 
-impl TryFrom<ApduHeader> for Ins {
-	type Error = StatusWords;
+	impl TryFrom<ApduHeader> for Ins {
+		type Error = StatusWords;
 
-	fn try_from(header: ApduHeader) -> Result<Self, Self::Error> {
-		match header.ins {
-			0x01 => Ok(Ins::GetVersion),
-			_ => Err(StatusWords::BadIns),
+		fn try_from(header: ApduHeader) -> Result<Self, Self::Error> {
+			match header.ins {
+				0x01 => Ok(Ins::GetVersion),
+				_ => Err(StatusWords::BadIns),
+			}
+		}
+	}
+
+	/// Application entry point
+	#[unsafe(no_mangle)]
+	pub extern "C" fn sample_main() {
+		let mut comm = Comm::new().set_expected_cla(CLA);
+
+		loop {
+			let ins: Ins = comm.next_command();
+			let result = handle_apdu(&mut comm, &ins);
+
+			match result {
+				Ok(()) => comm.reply_ok(),
+				Err(sw) => comm.reply(sw),
+			}
+		}
+	}
+
+	fn handle_apdu(comm: &mut Comm, ins: &Ins) -> Result<(), Reply> {
+		match ins {
+			Ins::GetVersion => handler_get_version(comm),
 		}
 	}
 }
 
-/// Application entry point
-#[unsafe(no_mangle)]
-extern "C" fn sample_main() {
-	let mut comm = Comm::new().set_expected_cla(CLA);
+// Re-export device types when building for device
+#[cfg(feature = "device")]
+pub use device::*;
 
-	loop {
-		let ins: Ins = comm.next_command();
-		let result = handle_apdu(&mut comm, &ins);
+// ============================================================================
+// Host build (for testing only)
+// ============================================================================
 
-		match result {
-			Ok(()) => comm.reply_ok(),
-			Err(sw) => comm.reply(sw),
-		}
-	}
-}
-
-fn handle_apdu(comm: &mut Comm, ins: &Ins) -> Result<(), Reply> {
-	match ins {
-		Ins::GetVersion => handler_get_version(comm),
-	}
+#[cfg(not(feature = "device"))]
+fn main() {
+	// This main is only used for `cargo test`
+	// The actual Ledger app uses sample_main() above
+	println!("This binary is not meant to be run directly.");
+	println!("Use `cargo ledger build` to build for Ledger devices.");
 }
