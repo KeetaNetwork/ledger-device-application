@@ -8,6 +8,9 @@
 #![cfg_attr(feature = "device", no_std)]
 #![cfg_attr(feature = "device", no_main)]
 
+mod crypto;
+pub use crypto::Algorithm;
+
 // Only include device-specific modules when building for device
 #[cfg(feature = "device")]
 mod handlers;
@@ -18,6 +21,7 @@ mod handlers;
 
 #[cfg(feature = "device")]
 mod device {
+	use super::handlers::get_public_key::handler_get_public_key;
 	use super::handlers::get_version::handler_get_version;
 	use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
 
@@ -29,7 +33,10 @@ mod device {
 	/// APDU Instructions
 	#[repr(u8)]
 	pub enum Ins {
-		GetVersion = 0x01,
+		GetVersion = 0x00,
+		GetPublicKey = 0x01,
+		// SignBlock = 0x02,
+		// SignMessage = 0x03,
 	}
 
 	impl TryFrom<ApduHeader> for Ins {
@@ -37,7 +44,8 @@ mod device {
 
 		fn try_from(header: ApduHeader) -> Result<Self, Self::Error> {
 			match header.ins {
-				0x01 => Ok(Ins::GetVersion),
+				0x00 => Ok(Ins::GetVersion),
+				0x01 => Ok(Ins::GetPublicKey),
 				_ => Err(StatusWords::BadIns),
 			}
 		}
@@ -50,7 +58,8 @@ mod device {
 
 		loop {
 			let ins: Ins = comm.next_command();
-			let result = handle_apdu(&mut comm, &ins);
+			let p1 = comm.get_apdu_metadata().p1;
+			let result = handle_apdu(&mut comm, &ins, p1);
 
 			match result {
 				Ok(()) => comm.reply_ok(),
@@ -59,9 +68,10 @@ mod device {
 		}
 	}
 
-	fn handle_apdu(comm: &mut Comm, ins: &Ins) -> Result<(), Reply> {
+	fn handle_apdu(comm: &mut Comm, ins: &Ins, p1: u8) -> Result<(), Reply> {
 		match ins {
 			Ins::GetVersion => handler_get_version(comm),
+			Ins::GetPublicKey => handler_get_public_key(comm, p1 == 0x01),
 		}
 	}
 }

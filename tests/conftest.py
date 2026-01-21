@@ -7,10 +7,15 @@ import socket
 import pytest
 
 
-# APDU constants
+# APDU constants (per FINAL_COMMANDS.md)
 CLA = 0xE0
-INS_GET_VERSION = 0x01
+INS_GET_VERSION = 0x00
+INS_GET_PUBLIC_KEY = 0x01
+# INS_SIGN_BLOCK = 0x02
+# INS_SIGN_MESSAGE = 0x03
 SW_OK = 0x9000
+SW_BAD_P1P2 = 0x6B00
+SW_SDK_ERROR = 0x6E02  # SDK-specific error for invalid parameters
 
 
 class SpeculosClient:

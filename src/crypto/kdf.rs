@@ -1,8 +1,10 @@
 //! Key derivation using HKDF-SHA3-256 (Secp256k1/r1) or SHA3-256 hash (Ed25519).
 
+use super::params::{Algorithm, SECP256K1_ORDER, SECP256R1_ORDER};
+
 // SHA3-256: Ledger SDK on device, RustCrypto for tests
 #[cfg(feature = "device")]
-mod sha3_impl {
+pub(crate) mod sha3_impl {
 	use ledger_device_sdk::hash::{sha3::Sha3_256 as LedgerSha3_256, HashInit};
 
 	pub struct Sha3Hasher {
@@ -33,7 +35,7 @@ mod sha3_impl {
 }
 
 #[cfg(not(feature = "device"))]
-mod sha3_impl {
+pub(crate) mod sha3_impl {
 	use sha3::Digest;
 
 	pub struct Sha3Hasher(sha3::Sha3_256);
@@ -64,39 +66,6 @@ mod sha3_impl {
 
 use sha3_impl::Sha3Hasher;
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[repr(u8)]
-pub enum Algorithm {
-	#[default]
-	Secp256k1 = 0x00,
-	Ed25519 = 0x01,
-	Secp256r1 = 0x06,
-}
-
-impl TryFrom<u8> for Algorithm {
-	type Error = ();
-
-	fn try_from(value: u8) -> Result<Self, Self::Error> {
-		match value {
-			0x00 => Ok(Algorithm::Secp256k1),
-			0x01 => Ok(Algorithm::Ed25519),
-			0x06 => Ok(Algorithm::Secp256r1),
-			_ => Err(()),
-		}
-	}
-}
-
-// Curve orders for key validation
-const SECP256K1_ORDER: [u8; 32] = [
-	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE,
-	0xBA, 0xAE, 0xDC, 0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x41,
-];
-
-const SECP256R1_ORDER: [u8; 32] = [
-	0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-	0xBC, 0xE6, 0xFA, 0xAD, 0xA7, 0x17, 0x9E, 0x84, 0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63, 0x25, 0x51,
-];
-
 #[cfg(feature = "device")]
 use ledger_device_sdk::ecc::{Secp256k1, SeedDerive};
 #[cfg(feature = "device")]
@@ -121,12 +90,14 @@ pub enum KdfError {
 }
 
 /// Derive Keeta seed from Ledger master seed via BIP32 path.
+/// Uses SHA3-256 hash of the derived public key as the seed.
 #[cfg(feature = "device")]
-pub fn derive_keeta_seed() -> [u8; 32] {
+pub fn derive_keeta_seed() -> Result<[u8; 32], StatusWords> {
 	let key = Secp256k1::derive_from_path(&KEETA_SEED_PATH);
-	let mut seed = [0u8; 32];
-	seed.copy_from_slice(&key.as_ref()[1..33]);
-	seed
+	// Get the public key (65 bytes uncompressed)
+	let pubkey = key.public_key().map_err(|_| StatusWords::Unknown)?;
+	// Hash the public key to get a 32-byte seed
+	Ok(Sha3Hasher::hash(&pubkey.pubkey))
 }
 
 /// Parse 4-byte big-endian index from APDU data.
@@ -195,8 +166,12 @@ fn is_nonzero(bytes: &[u8; 32]) -> bool {
 
 fn bytes_less_than(a: &[u8; 32], b: &[u8; 32]) -> bool {
 	for i in 0..32 {
-		if a[i] < b[i] { return true; }
-		if a[i] > b[i] { return false; }
+		if a[i] < b[i] {
+			return true;
+		}
+		if a[i] > b[i] {
+			return false;
+		}
 	}
 	false
 }
@@ -218,11 +193,7 @@ fn apply_ed25519_clamping(key: &mut [u8; 32]) {
 /// Derive private key from seed and index.
 /// - Secp256k1/r1: HKDF-SHA3-256 expand, validate < curve order, retry if needed
 /// - Ed25519: SHA3-256 hash + clamping
-pub fn derive_private_key(
-	seed: &[u8; 32],
-	index: u32,
-	algorithm: Algorithm,
-) -> Result<[u8; 32], KdfError> {
+pub fn derive_private_key(seed: &[u8; 32], index: u32, algorithm: Algorithm) -> Result<[u8; 32], KdfError> {
 	let combined = combine_seed_and_index(seed, index);
 
 	match algorithm {
@@ -481,7 +452,9 @@ mod tests {
 		use keetanetwork_crypto::kdf::KdfAlgorithm;
 		let seed = hex!("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
 		let our_key = derive_private_key(&seed, 0, Algorithm::Secp256k1).unwrap();
-		let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256.expand_only_array(&combine_seed_and_index(&seed, 0), &[]).unwrap();
+		let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256
+			.expand_only_array(&combine_seed_and_index(&seed, 0), &[])
+			.unwrap();
 		assert_eq!(our_key, node_key);
 	}
 
@@ -491,7 +464,9 @@ mod tests {
 		let seed = hex!("deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
 		for index in [0u32, 1, 100, 1000, u32::MAX] {
 			let our_key = derive_private_key(&seed, index, Algorithm::Secp256k1).unwrap();
-			let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256.expand_only_array(&combine_seed_and_index(&seed, index), &[]).unwrap();
+			let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256
+				.expand_only_array(&combine_seed_and_index(&seed, index), &[])
+				.unwrap();
 			assert_eq!(our_key, node_key);
 		}
 	}
@@ -501,7 +476,9 @@ mod tests {
 		use keetanetwork_crypto::kdf::KdfAlgorithm;
 		let seed = hex!("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210");
 		let our_key = derive_private_key(&seed, 42, Algorithm::Secp256r1).unwrap();
-		let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256.expand_only_array(&combine_seed_and_index(&seed, 42), &[]).unwrap();
+		let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256
+			.expand_only_array(&combine_seed_and_index(&seed, 42), &[])
+			.unwrap();
 		assert_eq!(our_key, node_key);
 	}
 
@@ -543,7 +520,9 @@ mod tests {
 		for seed in &seeds {
 			for index in [0u32, 1, 255, 65535] {
 				let combined = combine_seed_and_index(seed, index);
-				let node_k1: [u8; 32] = KdfAlgorithm::HkdfSha3_256.expand_only_array(&combined, &[]).unwrap();
+				let node_k1: [u8; 32] = KdfAlgorithm::HkdfSha3_256
+					.expand_only_array(&combined, &[])
+					.unwrap();
 				assert_eq!(derive_private_key(seed, index, Algorithm::Secp256k1).unwrap(), node_k1);
 				assert_eq!(derive_private_key(seed, index, Algorithm::Secp256r1).unwrap(), node_k1);
 				let mut node_ed: [u8; 32] = hash_array(&combined, None).unwrap();

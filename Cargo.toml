@@ -1,7 +1,7 @@
 [package]
 name = "keeta-ledger-app"
 version = "0.1.0"
-edition = "2024"
+edition = "2021"
 license-file = "LICENSE"
 authors = ["Keeta Network"]
 description = "Keeta Network application for Ledger hardware wallets"
@@ -31,7 +31,10 @@ device = ["dep:ledger_device_sdk", "dep:include_gif"]
 [dependencies]
 ledger_device_sdk = { version = "1.18", optional = true }
 include_gif = { version = "1.2", optional = true }
-sha3 = "0.10"
+sha3 = { version = "0.10", default-features = false }
+der = { version = "0.7", default-features = false }
+crypto-bigint = { version = "0.5", default-features = false }
+base32ct = { version = "0.2", default-features = false }
 
 [dev-dependencies]
 hex-literal = "0.4"
@@ -39,6 +42,6 @@ keetanetwork-crypto = { path = "../node-rs/keetanetwork-crypto", default-feature
 
 [profile.release]
 opt-level = "s"
-lto = true
+lto = false
 panic = "abort"
 codegen-units = 1
