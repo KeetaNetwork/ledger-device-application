@@ -24,6 +24,8 @@ mod device {
 	use super::handlers::get_public_key::handler_get_public_key;
 	use super::handlers::get_version::handler_get_version;
 	use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
+	use ledger_device_sdk::nbgl::{init_comm, NbglGlyph, NbglHomeAndSettings};
+	use ledger_device_sdk::include_gif;
 
 	ledger_device_sdk::set_panic!(ledger_device_sdk::exiting_panic);
 
@@ -51,11 +53,32 @@ mod device {
 		}
 	}
 
+	// App icon for home screen (device-specific sizes)
+	#[cfg(any(target_os = "stax", target_os = "flex"))]
+	const KEETA_ICON: NbglGlyph =
+		NbglGlyph::from_include(include_gif!("icons/keeta_64x64.gif", NBGL));
+
+	#[cfg(any(target_os = "nanosplus", target_os = "nanox"))]
+	const KEETA_ICON: NbglGlyph =
+		NbglGlyph::from_include(include_gif!("icons/keeta_14x14.gif", NBGL));
+
 	/// Application entry point
 	#[unsafe(no_mangle)]
 	pub extern "C" fn sample_main() {
 		let mut comm = Comm::new().set_expected_cla(CLA);
 
+		// Initialize NBGL for touch input handling
+		init_comm(&mut comm);
+
+		// Create home screen (universal NBGL API for all devices)
+		let mut home = NbglHomeAndSettings::new()
+			.glyph(&KEETA_ICON)
+			.infos("Keeta", env!("CARGO_PKG_VERSION"), "Keeta");
+
+		// Show home screen initially
+		home.show_and_return();
+
+		// Main APDU loop
 		loop {
 			let ins: Ins = comm.next_command();
 			let p1 = comm.get_apdu_metadata().p1;
@@ -65,6 +88,9 @@ mod device {
 				Ok(()) => comm.reply_ok(),
 				Err(sw) => comm.reply(sw),
 			}
+
+			// Return to home screen after each command
+			home.show_and_return();
 		}
 	}
 

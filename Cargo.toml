@@ -10,7 +10,7 @@ description = "Keeta Network application for Ledger hardware wallets"
 curve = ["secp256k1"]
 flags = "0"
 path = ["44'/12345'"]
-name = "Keeta Network"
+name = "Keeta"
 
 [package.metadata.ledger.nanosplus]
 icon = "icons/keeta_14x14.gif"
@@ -22,14 +22,14 @@ icon = "icons/keeta_14x14.gif"
 icon = "icons/keeta_32x32.gif"
 
 [package.metadata.ledger.flex]
-icon = "icons/keeta_32x32.gif"
+icon = "icons/keeta_40x40.gif"
 
 [features]
 default = ["device"]
 device = ["dep:ledger_device_sdk", "dep:include_gif"]
 
 [dependencies]
-ledger_device_sdk = { version = "1.18", optional = true }
+ledger_device_sdk = { version = "1.*", optional = true, features = ["nano_nbgl"] }
 include_gif = { version = "1.2", optional = true }
 sha3 = { version = "0.10", default-features = false }
 der = { version = "0.7", default-features = false }

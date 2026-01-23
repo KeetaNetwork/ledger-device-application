@@ -7,7 +7,7 @@ import socket
 import pytest
 
 
-# APDU constants (per FINAL_COMMANDS.md)
+# APDU constants
 CLA = 0xE0
 INS_GET_VERSION = 0x00
 INS_GET_PUBLIC_KEY = 0x01

@@ -3,9 +3,12 @@
 //! Request: P1=display, P2=algorithm, Data=[index:4BE]
 //! Response: [pubkey_len:1][pubkey][address_len:1][address]
 
-use crate::crypto::{derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, MAX_ADDRESS_LEN};
+use crate::crypto::{
+	derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, MAX_ADDRESS_LEN,
+};
 use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
+use ledger_device_sdk::nbgl::NbglAddressReview;
 
 pub fn handler_get_public_key(comm: &mut Comm, display: bool) -> Result<(), Reply> {
 	let header = comm.get_apdu_metadata();
@@ -54,8 +57,18 @@ pub fn handler_get_public_key(comm: &mut Comm, display: bool) -> Result<(), Repl
 
 	// Display on device if requested
 	if display {
-		// TODO: Display address on screen for confirmation
-		// For now, just proceed without display
+		// Convert address bytes to string slice for display
+		let address_str =
+			core::str::from_utf8(&address_buf[..address_len]).map_err(|_| StatusWords::Unknown)?;
+
+		// Show address review screen and wait for user confirmation
+		let approved = NbglAddressReview::new()
+			.review_title("Verify Keeta Address")
+			.show(address_str);
+
+		if !approved {
+			return Err(StatusWords::UserCancelled.into());
+		}
 	}
 
 	// Build response: pubkey_len || pubkey || address_len || address

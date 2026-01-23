@@ -1,8 +1,8 @@
-# Keeta Network Ledger App Manifest
+# Keeta Ledger App Manifest
 # This file is used by cargo-ledger and Ledger's build/review process
 
 [app]
-name = "Keeta Network"
+name = "Keeta"
 version = "0.1.0"
 build_directory = "./"
 sdk = "Rust"
