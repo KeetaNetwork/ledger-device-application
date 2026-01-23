@@ -1,6 +1,10 @@
-//! ECDSA signature utilities: DER-to-raw conversion and low-S normalization.
+//! ECDSA signature utilities: DER-to-raw conversion.
 
 use der::{asn1::UintRef, Reader, SliceReader};
+
+/// Maximum DER-encoded ECDSA signature size for 256-bit curves.
+/// Formula: 6 (headers) + 2 * (N + 1) (values with sign padding) = 72 for N=32
+pub const MAX_DER_SIG_LEN: usize = 72;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SignatureError {
@@ -39,29 +43,6 @@ fn copy_uint_to_fixed(src: &[u8], dst: &mut [u8]) -> Result<(), SignatureError> 
 	dst[..offset].fill(0);
 	dst[offset..].copy_from_slice(src);
 	Ok(())
-}
-
-use super::params::{Algorithm, SECP256K1_HALF_ORDER, SECP256K1_ORDER, SECP256R1_HALF_ORDER, SECP256R1_ORDER};
-use crypto_bigint::subtle::ConstantTimeGreater;
-use crypto_bigint::{Encoding, U256};
-
-/// Normalize to low-S form (BIP-62): if s > n/2, replace with n - s. Constant-time.
-pub fn normalize_low_s(sig: &mut [u8; 64], algorithm: Algorithm) {
-	let (curve_order, half_order) = match algorithm {
-		Algorithm::Secp256k1 => (&SECP256K1_ORDER, &SECP256K1_HALF_ORDER),
-		Algorithm::Secp256r1 => (&SECP256R1_ORDER, &SECP256R1_HALF_ORDER),
-		Algorithm::Ed25519 => return, // Ed25519 doesn't need low-S normalization
-	};
-
-	let s = U256::from_be_slice(&sig[32..64]);
-	let half_n = U256::from_be_slice(half_order);
-
-	// Constant-time comparison: check if s > n/2
-	if bool::from(s.ct_gt(&half_n)) {
-		let n = U256::from_be_slice(curve_order);
-		let new_s = n.wrapping_sub(&s);
-		sig[32..64].copy_from_slice(&new_s.to_be_bytes());
-	}
 }
 
 #[cfg(test)]
@@ -117,75 +98,5 @@ mod tests {
 		// Truncated
 		let truncated: [u8; 4] = [0x30, 0x44, 0x02, 0x20];
 		assert_eq!(der_to_raw_signature(&truncated, 4), Err(SignatureError::InvalidDer));
-	}
-
-	fn is_low_s(s: &[u8], half_order: &[u8; 32]) -> bool {
-		!bool::from(U256::from_be_slice(s).ct_gt(&U256::from_be_slice(half_order)))
-	}
-
-	#[test]
-	fn test_low_s_already_low() {
-		// s=1 unchanged for both curves
-		for alg in [Algorithm::Secp256k1, Algorithm::Secp256r1] {
-			let mut sig = [0u8; 64];
-			sig[63] = 1;
-			let original = sig;
-			normalize_low_s(&mut sig, alg);
-			assert_eq!(sig, original);
-		}
-
-		// s=n/2 unchanged (boundary)
-		let mut sig = [0u8; 64];
-		sig[32..64].copy_from_slice(&SECP256K1_HALF_ORDER);
-		let original = sig;
-		normalize_low_s(&mut sig, Algorithm::Secp256k1);
-		assert_eq!(sig, original);
-	}
-
-	#[test]
-	fn test_low_s_normalization() {
-		// s=n-1 -> normalized to 1
-		for (alg, order) in [(Algorithm::Secp256k1, &SECP256K1_ORDER), (Algorithm::Secp256r1, &SECP256R1_ORDER)] {
-			let n = U256::from_be_slice(order);
-			let mut sig = [0u8; 64];
-			sig[32..64].copy_from_slice(&n.wrapping_sub(&U256::ONE).to_be_bytes());
-
-			normalize_low_s(&mut sig, alg);
-
-			assert_eq!(sig[63], 1);
-			assert!(sig[32..63].iter().all(|&b| b == 0));
-		}
-
-		// High s (0x80...) normalized to low
-		let mut sig = [0u8; 64];
-		sig[32] = 0x80;
-		normalize_low_s(&mut sig, Algorithm::Secp256k1);
-		assert!(is_low_s(&sig[32..64], &SECP256K1_HALF_ORDER));
-	}
-
-	#[test]
-	fn test_low_s_r_preserved() {
-		let mut sig = [0u8; 64];
-		for i in 0..32 {
-			sig[i] = (i + 1) as u8;
-		}
-		sig[32..64].copy_from_slice(
-			&U256::from_be_slice(&SECP256K1_ORDER)
-				.wrapping_sub(&U256::ONE)
-				.to_be_bytes(),
-		);
-
-		let original_r: [u8; 32] = sig[..32].try_into().unwrap();
-		normalize_low_s(&mut sig, Algorithm::Secp256k1);
-		assert_eq!(&sig[..32], &original_r);
-	}
-
-	#[test]
-	fn test_ed25519_no_normalization() {
-		let mut sig = [0u8; 64];
-		sig[32] = 0xFF;
-		let original = sig;
-		normalize_low_s(&mut sig, Algorithm::Ed25519);
-		assert_eq!(sig, original);
 	}
 }

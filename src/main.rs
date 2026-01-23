@@ -23,6 +23,8 @@ mod handlers;
 mod device {
 	use super::handlers::get_public_key::handler_get_public_key;
 	use super::handlers::get_version::handler_get_version;
+	use super::handlers::sign_block::handler_sign_block;
+	use super::handlers::sign_message::handler_sign_message;
 	use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
 	use ledger_device_sdk::nbgl::{init_comm, NbglGlyph, NbglHomeAndSettings};
 	use ledger_device_sdk::include_gif;
@@ -37,8 +39,8 @@ mod device {
 	pub enum Ins {
 		GetVersion = 0x00,
 		GetPublicKey = 0x01,
-		// SignBlock = 0x02,
-		// SignMessage = 0x03,
+		SignBlock = 0x02,
+		SignMessage = 0x03,
 	}
 
 	impl TryFrom<ApduHeader> for Ins {
@@ -48,6 +50,8 @@ mod device {
 			match header.ins {
 				0x00 => Ok(Ins::GetVersion),
 				0x01 => Ok(Ins::GetPublicKey),
+				0x02 => Ok(Ins::SignBlock),
+				0x03 => Ok(Ins::SignMessage),
 				_ => Err(StatusWords::BadIns),
 			}
 		}
@@ -98,6 +102,8 @@ mod device {
 		match ins {
 			Ins::GetVersion => handler_get_version(comm),
 			Ins::GetPublicKey => handler_get_public_key(comm, p1 == 0x01),
+			Ins::SignBlock => handler_sign_block(comm),
+			Ins::SignMessage => handler_sign_message(comm),
 		}
 	}
 }

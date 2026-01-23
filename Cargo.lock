@@ -928,18 +928,28 @@ name = "keeta-ledger-app"
 version = "0.1.0"
 dependencies = [
  "base32ct",
- "crypto-bigint 0.5.5",
  "der",
  "hex-literal",
  "include_gif",
+ "keetanetwork-block",
  "keetanetwork-crypto",
  "ledger_device_sdk",
  "sha3",
 ]
 
 [[package]]
+name = "keetanetwork-block"
+version = "0.1.0"
+source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
+dependencies = [
+ "keetanetwork-error",
+ "snafu",
+]
+
+[[package]]
 name = "keetanetwork-crypto"
 version = "0.1.0"
+source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
 dependencies = [
  "aes-gcm",
  "base32",
@@ -970,6 +980,7 @@ dependencies = [
 [[package]]
 name = "keetanetwork-error"
 version = "0.1.0"
+source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
 dependencies = [
  "snafu",
 ]
@@ -977,6 +988,7 @@ dependencies = [
 [[package]]
 name = "keetanetwork-utils"
 version = "0.1.0"
+source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
 
 [[package]]
 name = "lebe"
