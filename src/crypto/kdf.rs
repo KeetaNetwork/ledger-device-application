@@ -1,10 +1,9 @@
-//! Key derivation using HKDF-SHA3-256 (Secp256k1/r1) or SHA3-256 hash (Ed25519).
+//! Key derivation: HKDF-SHA3-256 for Secp256k1/r1, SHA3-256 hash for Ed25519.
 
 use super::params::{Algorithm, SECP256K1_ORDER, SECP256R1_ORDER};
 
-// SHA3-256: Ledger SDK on device, RustCrypto for tests
 #[cfg(feature = "device")]
-pub(crate) mod sha3_impl {
+pub mod sha3_impl {
 	use ledger_device_sdk::hash::{sha3::Sha3_256 as LedgerSha3_256, HashInit};
 
 	pub struct Sha3Hasher {
@@ -35,7 +34,7 @@ pub(crate) mod sha3_impl {
 }
 
 #[cfg(not(feature = "device"))]
-pub(crate) mod sha3_impl {
+pub mod sha3_impl {
 	use sha3::Digest;
 
 	pub struct Sha3Hasher(sha3::Sha3_256);
@@ -89,18 +88,14 @@ pub enum KdfError {
 	InvalidKeyMaterial,
 }
 
-/// Derive Keeta seed from Ledger master seed via BIP32 path.
-/// Uses SHA3-256 hash of the derived public key as the seed.
+/// SHA3-256(BIP32 derived pubkey) -> 32-byte seed.
 #[cfg(feature = "device")]
 pub fn derive_keeta_seed() -> Result<[u8; 32], StatusWords> {
 	let key = Secp256k1::derive_from_path(&KEETA_SEED_PATH);
-	// Get the public key (65 bytes uncompressed)
 	let pubkey = key.public_key().map_err(|_| StatusWords::Unknown)?;
-	// Hash the public key to get a 32-byte seed
 	Ok(Sha3Hasher::hash(&pubkey.pubkey))
 }
 
-/// Parse 4-byte big-endian index from APDU data.
 #[cfg(feature = "device")]
 pub fn parse_index(data: &[u8]) -> Result<u32, StatusWords> {
 	if data.len() < 4 {
@@ -109,7 +104,6 @@ pub fn parse_index(data: &[u8]) -> Result<u32, StatusWords> {
 	Ok(u32::from_be_bytes([data[0], data[1], data[2], data[3]]))
 }
 
-/// Combine seed (32 bytes) with index (4 bytes BE) into 36-byte input.
 pub fn combine_seed_and_index(seed: &[u8; 32], index: u32) -> [u8; 36] {
 	let mut combined = [0u8; 36];
 	combined[..32].copy_from_slice(seed);
@@ -117,7 +111,6 @@ pub fn combine_seed_and_index(seed: &[u8; 32], index: u32) -> [u8; 36] {
 	combined
 }
 
-/// HMAC-SHA3-256 per RFC 2104.
 fn hmac_sha3_256(key: &[u8], message: &[u8]) -> [u8; 32] {
 	let mut k_prime = [0u8; HMAC_BLOCK_SIZE];
 	if key.len() > HMAC_BLOCK_SIZE {
@@ -145,7 +138,6 @@ fn hmac_sha3_256(key: &[u8], message: &[u8]) -> [u8; 32] {
 	outer.finalize()
 }
 
-/// HKDF-Expand (RFC 5869) for 32 bytes output.
 fn hkdf_sha3_expand_only(prk: &[u8], info: &[u8], output: &mut [u8; 32]) {
 	if info.is_empty() {
 		let t1 = hmac_sha3_256(prk, &[0x01]);
@@ -190,9 +182,6 @@ fn apply_ed25519_clamping(key: &mut [u8; 32]) {
 	key[31] |= 64;
 }
 
-/// Derive private key from seed and index.
-/// - Secp256k1/r1: HKDF-SHA3-256 expand, validate < curve order, retry if needed
-/// - Ed25519: SHA3-256 hash + clamping
 pub fn derive_private_key(seed: &[u8; 32], index: u32, algorithm: Algorithm) -> Result<[u8; 32], KdfError> {
 	let combined = combine_seed_and_index(seed, index);
 
@@ -339,7 +328,6 @@ mod tests {
 		assert_eq!(ed[31] & 0x40, 64);
 	}
 
-	// HMAC-SHA3-256 test vectors
 	#[test]
 	fn test_hmac_sha3_256_nist_vector_1() {
 		let result = hmac_sha3_256(&[0x0bu8; 20], b"Hi There");
@@ -372,44 +360,37 @@ mod tests {
 		assert_eq!(h1, h2);
 	}
 
-	// Wycheproof vectors (subset)
 	fn wycheproof(key: &[u8], msg: &[u8], expected: &[u8; 32]) {
 		assert_eq!(&hmac_sha3_256(key, msg), expected);
 	}
 
 	#[test]
 	fn test_hmac_sha3_256_wycheproof_all() {
-		// Empty message
 		wycheproof(
 			&hex!("1e225cafb90339bba1b24076d4206c3e79c355805d851682bc818baa4f5a7779"),
 			&[],
 			&hex!("a3c58470afa8835d6e2357fb7b1cd07f8c4bc4c7874ca59d83163f046a9e227e"),
 		);
-		// 1-byte
 		wycheproof(
 			&hex!("8159fd15133cd964c9a6964c94f0ea269a806fd9f43f0da58b6cd1b33d189b2a"),
 			&hex!("77"),
 			&hex!("f709a35d41e82e36955512bf5fc1af0c1a9c580ff8fc3199bcb7454027029282"),
 		);
-		// 16-byte
 		wycheproof(
 			&hex!("6fa353868c82e5deeedac7f09471a61bf749ab5498239e947e012eee3c82d7c4"),
 			&hex!("aeed3e4d4cb9bbb60d482e98c126c0f5"),
 			&hex!("4c5198e69a42db2d77aae9975c96429970a4bc64dd906d8cb16883a216a3f304"),
 		);
-		// 32-byte
 		wycheproof(
 			&hex!("186e248ad824e1eb93329a7fdcd565b6cb4eaf3f85b90b910777128d8c538d27"),
 			&hex!("92ef9ff52f46eccc7e38b9ee19fd2de3b37726c8e6ce9e1b96db5dda4c317902"),
 			&hex!("d565faa179be14d8c6679e00235fda9db5b4bc13c00b876be62cf61c30dd8392"),
 		);
-		// 128-bit key
 		wycheproof(
 			&hex!("a349ac0a9f9f74e48e099cc3dbf9a9c9"),
 			&[],
 			&hex!("ee8234ca22b6cbd87cc2ba492ecea39aebc634032998965689d393e2d4f88653"),
 		);
-		// 520-bit key (> block size)
 		wycheproof(
 			&hex!("8a0c46eb8a2959e39865330079763341e7439dab149694ee57e0d61ec73d947e1d5301cd974e18a5e0d1cf0d2c37e8aadd9fd589d57ef32e47024a99bc3f70c077"),
 			&[],
@@ -417,7 +398,6 @@ mod tests {
 		);
 	}
 
-	// HKDF tests
 	#[test]
 	fn test_hkdf_expand_only_deterministic() {
 		let mut o1 = [0u8; 32];
@@ -438,15 +418,12 @@ mod tests {
 
 	#[test]
 	fn test_hmac_sha3_256_long_key() {
-		// Test HMAC with key > block_size (136 bytes) - key gets hashed per RFC 2104
-		// Expected value verified against Python's standard hmac library
-		let key = [0xab; 150]; // 150 > 136 byte block size
+		let key = [0xab; 150]; // > 136 byte block size, key gets hashed
 		let msg = b"test message";
 		let result = hmac_sha3_256(&key, msg);
 		assert_eq!(result, hex!("5e1fcaa4db0d985a79980ffe9bc8b11ba0c0540d5c2d7aecf45fd107c8992ea0"));
 	}
 
-	// node-rs compatibility
 	#[test]
 	fn test_derive_secp256k1_matches_node_rs() {
 		use keetanetwork_crypto::kdf::KdfAlgorithm;

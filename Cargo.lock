@@ -928,6 +928,7 @@ name = "keeta-ledger-app"
 version = "0.1.0"
 dependencies = [
  "base32ct",
+ "base64ct",
  "der",
  "hex-literal",
  "include_gif",

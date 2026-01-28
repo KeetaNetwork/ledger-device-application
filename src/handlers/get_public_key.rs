@@ -4,7 +4,8 @@
 //! Response: [pubkey_len:1][pubkey][address_len:1][address]
 
 use crate::crypto::{
-	derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, MAX_ADDRESS_LEN,
+	compress_pubkey, derive_keeta_seed, derive_private_key, generate_address, parse_index,
+	Algorithm, MAX_ADDRESS_LEN,
 };
 use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
@@ -33,7 +34,7 @@ pub fn handler_get_public_key(comm: &mut Comm, display: bool) -> Result<(), Repl
 		Algorithm::Secp256k1 => {
 			let secret = Secp256k1::from(&private_key);
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
-			compress_secp_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
+			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
 			33
 		}
 		Algorithm::Ed25519 => {
@@ -45,7 +46,7 @@ pub fn handler_get_public_key(comm: &mut Comm, display: bool) -> Result<(), Repl
 		Algorithm::Secp256r1 => {
 			let secret = Secp256r1::from(&private_key);
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
-			compress_secp_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
+			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
 			33
 		}
 	};
@@ -78,20 +79,4 @@ pub fn handler_get_public_key(comm: &mut Comm, display: bool) -> Result<(), Repl
 	comm.append(&address_buf[..address_len]);
 
 	Ok(())
-}
-
-fn compress_secp_pubkey(uncompressed: &[u8], compressed: &mut [u8; 33]) {
-	if uncompressed.len() == 65 && uncompressed[0] == 0x04 {
-		compressed[1..33].copy_from_slice(&uncompressed[1..33]);
-		compressed[0] = if uncompressed[64] & 0x01 == 1 {
-			0x03
-		} else {
-			0x02
-		};
-	} else if uncompressed.len() == 33 {
-		compressed.copy_from_slice(uncompressed);
-	} else {
-		let len = uncompressed.len().min(33);
-		compressed[..len].copy_from_slice(&uncompressed[..len]);
-	}
 }

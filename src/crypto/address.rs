@@ -34,20 +34,19 @@ pub fn generate_address(pubkey: &[u8], algorithm: Algorithm, output: &mut [u8]) 
 	6 + encoded.len()
 }
 
-/// Compress 65-byte uncompressed secp pubkey to 33-byte compressed format.
-pub fn compress_pubkey(uncompressed: &[u8; 65], compressed: &mut [u8; 33]) {
-	debug_assert_eq!(uncompressed[0], 0x04);
-
-	// Copy x coordinate
-	compressed[1..33].copy_from_slice(&uncompressed[1..33]);
-
-	// Set prefix based on y coordinate parity (last bit of last byte of y)
-	let y_is_odd = (uncompressed[64] & 0x01) == 0x01;
-	compressed[0] = if y_is_odd {
-		0x03
-	} else {
-		0x02
-	};
+/// Compress secp pubkey to 33-byte format.
+/// Handles 65-byte uncompressed (0x04 prefix) or already-compressed 33-byte keys.
+pub fn compress_pubkey(uncompressed: &[u8], compressed: &mut [u8; 33]) {
+	if uncompressed.len() == 65 && uncompressed[0] == 0x04 {
+		compressed[1..33].copy_from_slice(&uncompressed[1..33]);
+		compressed[0] = if uncompressed[64] & 0x01 == 1 {
+			0x03
+		} else {
+			0x02
+		};
+	} else if uncompressed.len() == 33 {
+		compressed.copy_from_slice(uncompressed);
+	}
 }
 
 #[cfg(test)]
