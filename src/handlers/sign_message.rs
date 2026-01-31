@@ -11,10 +11,9 @@
 //! or a warning for very large/binary messages (blind signing).
 
 use super::common::{format_bytes, sign_hash, SignPhase};
-use crate::crypto::{derive_keeta_seed, derive_private_key, der_to_raw_signature, parse_index, Algorithm};
+use crate::crypto::{derive_keeta_seed, derive_private_key, der_to_raw_signature, parse_index, Algorithm, Sha3Hasher};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{Field, NbglReview};
-use sha3::{Digest, Sha3_256};
 
 /// Maximum message length to buffer for display (NBGL handles pagination automatically)
 /// Messages larger than this trigger blind signing
@@ -62,7 +61,7 @@ impl SignMessageContext {
 static mut SIGN_MSG_CTX: SignMessageContext = SignMessageContext::new();
 
 /// Global SHA3-256 hasher for streaming
-static mut MSG_HASHER: Option<Sha3_256> = None;
+static mut MSG_HASHER: Option<Sha3Hasher> = None;
 
 /// Get mutable reference to signing context
 fn get_ctx() -> &'static mut SignMessageContext {
@@ -70,7 +69,7 @@ fn get_ctx() -> &'static mut SignMessageContext {
 }
 
 /// Get mutable reference to hasher
-fn get_hasher() -> &'static mut Option<Sha3_256> {
+fn get_hasher() -> &'static mut Option<Sha3Hasher> {
 	unsafe { &mut MSG_HASHER }
 }
 
@@ -94,7 +93,7 @@ fn handle_first(data: &[u8], algorithm: Algorithm) -> Result<(), Reply> {
 
 	// Reset any previous session
 	ctx.reset();
-	*get_hasher() = Some(Sha3_256::new());
+	*get_hasher() = Some(Sha3Hasher::new());
 
 	// Need at least 4 bytes for index
 	if data.len() < 4 {

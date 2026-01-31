@@ -5,7 +5,7 @@
 use super::common::{format_bytes, format_u128, sign_hash, SignPhase};
 use crate::crypto::{
 	derive_keeta_seed, derive_private_key, der_to_raw_signature, generate_address, parse_index, Algorithm,
-	MAX_ADDRESS_LEN,
+	Sha3Hasher, MAX_ADDRESS_LEN,
 };
 use der::{Decode, Header, Reader, SliceReader, Tag, TagNumber};
 use keetanetwork_block::{
@@ -15,7 +15,6 @@ use keetanetwork_block::{
 };
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{Field, NbglReview};
-use sha3::{Digest, Sha3_256};
 
 const PARSE_BUF_SIZE: usize = 2048; // ~10-15 typical operations
 const MAX_PUBKEY_LEN: usize = 34; // 1 byte algo prefix + 33 bytes key
@@ -53,13 +52,13 @@ impl SignBlockContext {
 }
 
 static mut SIGN_CTX: SignBlockContext = SignBlockContext::new();
-static mut BLOCK_HASHER: Option<Sha3_256> = None; // separate from ctx for const init
+static mut BLOCK_HASHER: Option<Sha3Hasher> = None; // separate from ctx for const init
 
 fn get_ctx() -> &'static mut SignBlockContext {
 	unsafe { &mut SIGN_CTX }
 }
 
-fn get_hasher() -> &'static mut Option<Sha3_256> {
+fn get_hasher() -> &'static mut Option<Sha3Hasher> {
 	unsafe { &mut BLOCK_HASHER }
 }
 
@@ -82,7 +81,7 @@ fn handle_first(data: &[u8], algorithm: Algorithm) -> Result<(), Reply> {
 	let ctx = get_ctx();
 
 	ctx.reset();
-	*get_hasher() = Some(Sha3_256::new());
+	*get_hasher() = Some(Sha3Hasher::new());
 
 	if data.len() < 4 {
 		return Err(Reply(0x6700));
