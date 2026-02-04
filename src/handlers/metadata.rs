@@ -10,6 +10,8 @@ pub struct DecodedMetadata {
 	pub asset_id_len: usize,
 	pub authority: [u8; MAX_FIELD_LEN],
 	pub authority_len: usize,
+	pub symbol: [u8; MAX_FIELD_LEN],
+	pub symbol_len: usize,
 }
 
 impl DecodedMetadata {
@@ -19,6 +21,8 @@ impl DecodedMetadata {
 			asset_id_len: 0,
 			authority: [0u8; MAX_FIELD_LEN],
 			authority_len: 0,
+			symbol: [0u8; MAX_FIELD_LEN],
+			symbol_len: 0,
 		}
 	}
 
@@ -33,6 +37,14 @@ impl DecodedMetadata {
 	pub fn authority_str(&self) -> Option<&str> {
 		if self.authority_len > 0 {
 			core::str::from_utf8(&self.authority[..self.authority_len]).ok()
+		} else {
+			None
+		}
+	}
+
+	pub fn symbol_str(&self) -> Option<&str> {
+		if self.symbol_len > 0 {
+			core::str::from_utf8(&self.symbol[..self.symbol_len]).ok()
 		} else {
 			None
 		}
@@ -75,6 +87,13 @@ pub fn decode_metadata(base64_input: &str, decode_buf: &mut [u8]) -> MetadataDis
 		let copy_len = value.len().min(MAX_FIELD_LEN);
 		result.authority[..copy_len].copy_from_slice(&value[..copy_len]);
 		result.authority_len = copy_len;
+		found_any = true;
+	}
+
+	if let Some(value) = extract_json_string_field(decoded, b"symbol") {
+		let copy_len = value.len().min(MAX_FIELD_LEN);
+		result.symbol[..copy_len].copy_from_slice(&value[..copy_len]);
+		result.symbol_len = copy_len;
 		found_any = true;
 	}
 

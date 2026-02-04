@@ -23,6 +23,7 @@ mod handlers;
 mod device {
 	use super::handlers::get_public_key::handler_get_public_key;
 	use super::handlers::get_version::handler_get_version;
+	use super::handlers::provide_token_info::handler_provide_token_info;
 	use super::handlers::sign_block::handler_sign_block;
 	use super::handlers::sign_message::handler_sign_message;
 	use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
@@ -41,6 +42,7 @@ mod device {
 		GetPublicKey = 0x01,
 		SignBlock = 0x02,
 		SignMessage = 0x03,
+		ProvideToken = 0x04,
 	}
 
 	impl TryFrom<ApduHeader> for Ins {
@@ -52,6 +54,7 @@ mod device {
 				0x01 => Ok(Ins::GetPublicKey),
 				0x02 => Ok(Ins::SignBlock),
 				0x03 => Ok(Ins::SignMessage),
+				0x04 => Ok(Ins::ProvideToken),
 				_ => Err(StatusWords::BadIns),
 			}
 		}
@@ -104,6 +107,7 @@ mod device {
 			Ins::GetPublicKey => handler_get_public_key(comm, p1 == 0x01),
 			Ins::SignBlock => handler_sign_block(comm),
 			Ins::SignMessage => handler_sign_message(comm),
+			Ins::ProvideToken => handler_provide_token_info(comm),
 		}
 	}
 }

@@ -7,7 +7,7 @@ use crate::crypto::{
 	der_to_raw_signature, derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, Sha3Hasher,
 	MAX_ADDRESS_LEN,
 };
-use der::{Decode, Header, SliceReader, Tag};
+use der::{Decode, Header, Reader, SliceReader, Tag};
 use keetanetwork_block::{
 	AdjustMethod, AdjustMethodRelative, CancelSwapOp, CreateIdentifierArgs, CreateIdentifierOp, ManageCertificateOp,
 	MatchSwapOp, ModifyPermissionsOp, NullOr, Operation, Permission, ReceiveOp, SendOp, SetInfoOp, SetRepOp,
@@ -68,6 +68,9 @@ pub struct SignBlockContext {
 	op_total: u16, // expected total bytes for current op (0=reading header)
 	op_index: u16, // 1-based operation counter
 	user_rejected: bool,
+	// Block account (token identifier for TokenAdminSupply operations)
+	account: [u8; 34],  // Up to 34 bytes for account address
+	account_len: u8,    // Actual length of account data
 }
 
 impl SignBlockContext {
@@ -91,6 +94,8 @@ impl SignBlockContext {
 			op_total: 0,
 			op_index: 0,
 			user_rejected: false,
+			account: [0u8; 34],
+			account_len: 0,
 		}
 	}
 
@@ -113,14 +118,24 @@ impl SignBlockContext {
 		self.op_total = 0;
 		self.op_index = 0;
 		self.user_rejected = false;
+		self.account = [0u8; 34];
+		self.account_len = 0;
 	}
 }
 
-static mut SIGN_CTX: SignBlockContext = SignBlockContext::new();
+static mut SIGN_CTX: core::mem::MaybeUninit<SignBlockContext> = core::mem::MaybeUninit::uninit();
 static mut BLOCK_HASHER: Option<Sha3Hasher> = None;
 
 fn get_ctx() -> &'static mut SignBlockContext {
-	unsafe { &mut SIGN_CTX }
+	unsafe {
+		// Initialize on first access
+		static mut INITIALIZED: bool = false;
+		if !INITIALIZED {
+			SIGN_CTX.write(SignBlockContext::new());
+			INITIALIZED = true;
+		}
+		SIGN_CTX.assume_init_mut()
+	}
 }
 
 fn get_hasher() -> &'static mut Option<Sha3Hasher> {
@@ -177,7 +192,7 @@ fn handle_add(data: &[u8]) -> Result<(), Reply> {
 	let ctx = get_ctx();
 
 	if !ctx.active {
-		return Err(StatusWords::ConditionsNotSatisfied.into());
+		return Err(StatusWords::Unknown.into());
 	}
 
 	if let Some(hasher) = get_hasher() {
@@ -196,7 +211,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 	let ctx = get_ctx();
 
 	if !ctx.active {
-		return Err(StatusWords::ConditionsNotSatisfied.into());
+		return Err(StatusWords::Unknown.into());
 	}
 
 	if let Some(hasher) = get_hasher() {
@@ -207,6 +222,12 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 	if let Err(e) = feed_data(ctx, data) {
 		cleanup();
 		return Err(e);
+	}
+
+	// Check if user rejected any operation during review
+	if ctx.user_rejected {
+		cleanup();
+		return Err(StatusWords::UserCancelled.into());
 	}
 
 	// If parsing failed or no operations were found, show whole-block blind signing
@@ -224,7 +245,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 		Some(hasher) => hasher.finalize(),
 		None => {
 			ctx.reset();
-			return Err(StatusWords::ConditionsNotSatisfied.into());
+			return Err(StatusWords::Unknown.into());
 		}
 	};
 
@@ -332,10 +353,6 @@ fn feed_data(ctx: &mut SignBlockContext, data: &[u8]) -> Result<(), Reply> {
 			ParsePhase::Trailing | ParsePhase::Failed => data.len() - pos,
 		};
 		pos += consumed;
-
-		if ctx.user_rejected {
-			return Err(StatusWords::UserCancelled.into());
-		}
 	}
 
 	Ok(())
@@ -397,6 +414,12 @@ fn feed_skip_header_fields(ctx: &mut SignBlockContext, data: &[u8]) -> Result<us
 					ctx.skip_remaining = content_len as u32;
 					ctx.skip_needs_header = false;
 					ctx.header_len = 0;
+
+					// Capture account field (field 5 in V1, field 4 in V2)
+					// When fields_to_skip == 3, we're processing the account field
+					if ctx.fields_to_skip == 3 && content_len <= 34 {
+						ctx.account_len = 0; // Reset for capturing
+					}
 				}
 				Err(()) => {
 					ctx.phase = ParsePhase::Failed;
@@ -405,10 +428,21 @@ fn feed_skip_header_fields(ctx: &mut SignBlockContext, data: &[u8]) -> Result<us
 				Ok(None) => break, // need more data
 			}
 		} else {
+			// Capture account field data if we're on the account field
+			let is_account_field = ctx.fields_to_skip == 3;
+
 			let available = data.len() - pos;
-			let to_skip = (ctx.skip_remaining as usize).min(available);
-			pos += to_skip;
-			ctx.skip_remaining -= to_skip as u32;
+			let to_process = (ctx.skip_remaining as usize).min(available);
+
+			if is_account_field && (ctx.account_len as usize) + to_process <= 34 {
+				// Copy account data
+				let start = ctx.account_len as usize;
+				ctx.account[start..start + to_process].copy_from_slice(&data[pos..pos + to_process]);
+				ctx.account_len += to_process as u8;
+			}
+
+			pos += to_process;
+			ctx.skip_remaining -= to_process as u32;
 
 			if ctx.skip_remaining == 0 {
 				ctx.fields_to_skip -= 1;
@@ -454,6 +488,13 @@ fn feed_read_ops_header(ctx: &mut SignBlockContext, data: &[u8]) -> Result<usize
 fn feed_buffer_op(ctx: &mut SignBlockContext, data: &[u8]) -> Result<usize, Reply> {
 	let mut pos = 0;
 
+	// Safety check: if ops_remaining is 0 and we're not buffering an operation,
+	// transition to Trailing phase instead of trying to parse a new operation
+	if ctx.ops_remaining == 0 && ctx.op_total == 0 {
+		ctx.phase = ParsePhase::Trailing;
+		return Ok(0); // Let Trailing phase handler consume the data
+	}
+
 	// Sub-phase 1: read the operation's DER header
 	if ctx.op_total == 0 {
 		let consumed = accumulate_header(ctx, &data[pos..]);
@@ -477,7 +518,6 @@ fn feed_buffer_op(ctx: &mut SignBlockContext, data: &[u8]) -> Result<usize, Repl
 					let op_ctx = OpContext { current: ctx.op_index as usize };
 					if !show_blind_signing(ctx, "Operation", Some(&op_ctx))? {
 						ctx.user_rejected = true;
-						return Ok(pos);
 					}
 
 					// Skip the remaining content bytes
@@ -519,10 +559,9 @@ fn feed_buffer_op(ctx: &mut SignBlockContext, data: &[u8]) -> Result<usize, Repl
 		let approved = review_single_operation(ctx)?;
 		if !approved {
 			ctx.user_rejected = true;
-			return Ok(pos);
 		}
 
-		// Reset for next operation
+		// Reset for next operation (even if rejected)
 		ctx.op_total = 0;
 		ctx.op_len = 0;
 
@@ -579,7 +618,7 @@ fn review_single_operation(ctx: &SignBlockContext) -> Result<bool, Reply> {
 		Operation::SetInfo(info) => review_set_info(&info, op_ctx),
 		Operation::ModifyPermissions(perms) => review_modify_permissions(&perms, ctx, op_ctx),
 		Operation::CreateIdentifier(create) => review_create_identifier(&create, ctx, op_ctx),
-		Operation::TokenAdminSupply(supply) => review_token_supply(&supply, op_ctx),
+		Operation::TokenAdminSupply(supply) => review_token_supply(&supply, ctx, op_ctx),
 		Operation::TokenAdminModifyBalance(balance) => review_token_balance(&balance, ctx, op_ctx),
 		Operation::ManageCertificate(cert) => review_manage_certificate(&cert, ctx, op_ctx),
 		Operation::MatchSwap(swap) => review_match_swap(&swap, ctx, op_ctx),
@@ -631,16 +670,43 @@ fn review_send(send: &SendOp, ctx: &SignBlockContext, op_ctx: Option<&OpContext>
 	}
 
 	let to_str = unsafe { format_address_to_str(to, &mut ADDR_BUF_1) };
-	let amount_str = unsafe { format_amount_to_str(amount, &mut AMOUNT_BUF_1) };
-	let token_str = unsafe { format_address_to_str(token, &mut ADDR_BUF_2) };
+	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
+
+	// Check if token is in cache (to decide if we need separate Token field)
+	// Handle both 33-byte and 34-byte token formats
+	let lookup_bytes = if token.len() == 34 {
+		&token[1..]
+	} else if token.len() == 33 {
+		token
+	} else {
+		&[][..]
+	};
+
+	let token_in_cache = if lookup_bytes.len() == 33 {
+		if let Ok(token_arr) = <[u8; 33]>::try_from(lookup_bytes) {
+			let cache = crate::handlers::provide_token_info::get_token_cache();
+			cache.lookup(&token_arr).is_some()
+		} else {
+			false
+		}
+	} else {
+		false
+	};
 
 	let mut fields = [
 		Field { name: "To", value: to_str },
 		Field { name: "Amount", value: amount_str },
-		Field { name: "Token", value: token_str },
+		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 	];
-	let mut count = 3;
+	let mut count = 2;
+
+	// Only show separate Token field if token NOT in cache
+	if !token_in_cache {
+		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_2) };
+		fields[count] = Field { name: "Token", value: token_str };
+		count += 1;
+	}
 
 	// Memo is security-critical for exchange deposits
 	if let Some(ext) = &send.external {
@@ -669,8 +735,28 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 	}
 
 	let from_str = unsafe { format_address_to_str(from, &mut ADDR_BUF_1) };
-	let amount_str = unsafe { format_amount_to_str(amount, &mut AMOUNT_BUF_1) };
-	let token_str = unsafe { format_address_to_str(token, &mut ADDR_BUF_2) };
+	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
+
+	// Check if token is in cache (to decide if we need separate Token field)
+	// Handle both 33-byte and 34-byte token formats
+	let lookup_bytes = if token.len() == 34 {
+		&token[1..]
+	} else if token.len() == 33 {
+		token
+	} else {
+		&[][..]
+	};
+
+	let token_in_cache = if lookup_bytes.len() == 33 {
+		if let Ok(token_arr) = <[u8; 33]>::try_from(lookup_bytes) {
+			let cache = crate::handlers::provide_token_info::get_token_cache();
+			cache.lookup(&token_arr).is_some()
+		} else {
+			false
+		}
+	} else {
+		false
+	};
 
 	let exact_str = if recv.exact {
 		"Yes"
@@ -681,11 +767,22 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 	let mut fields = [
 		Field { name: "From", value: from_str },
 		Field { name: "Amount", value: amount_str },
-		Field { name: "Token", value: token_str },
+		Field { name: "", value: "" },
 		Field { name: "Exact Match", value: exact_str },
 		Field { name: "", value: "" },
 	];
-	let mut count = 4;
+	let mut count = 2;
+
+	// Only show separate Token field if token NOT in cache
+	if !token_in_cache {
+		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_2) };
+		fields[count] = Field { name: "Token", value: token_str };
+		count += 1;
+	}
+
+	// Add Exact Match field
+	fields[count] = Field { name: "Exact Match", value: exact_str };
+	count += 1;
 
 	if let Some(fwd) = &recv.forward {
 		let fwd_bytes = fwd.as_bytes();
@@ -765,8 +862,14 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
+				Field { name: "", value: "" },
 			];
 			let mut count = 2;
+
+			if let Some(symbol) = meta.symbol_str() {
+				fields[count] = Field { name: "Symbol", value: symbol };
+				count += 1;
+			}
 
 			if let Some(asset_id) = meta.asset_id_str() {
 				fields[count] = Field { name: "Asset ID", value: asset_id };
@@ -960,9 +1063,11 @@ fn review_create_identifier(
 				return show_blind_signing(ctx, "Create Swap", op_ctx);
 			}
 
-			let sell_token_str = unsafe { format_address_to_str(sell_token, &mut ADDR_BUF_2) };
+			// Format tokens with symbol lookup (fallback to full address if not cached)
+			let sell_token_str = unsafe { format_token_to_str(sell_token, &mut ADDR_BUF_2) };
+			let buy_token_str = unsafe { format_token_to_str(buy_token, &mut SIGNER_BUF_2) };
+
 			let sell_rate_str = unsafe { format_amount_to_str(s.sell_token_rate.rate.as_bytes(), &mut AMOUNT_BUF_1) };
-			let buy_token_str = unsafe { format_address_to_str(buy_token, &mut SIGNER_BUF_1) };
 			let buy_rate_str = unsafe { format_amount_to_str(s.buy_token_rate.rate.as_bytes(), &mut AMOUNT_BUF_2) };
 			let quantity_str = unsafe { format_amount_to_str(s.quantity.as_bytes(), &mut AMOUNT_BUF_3) };
 
@@ -989,10 +1094,18 @@ fn review_create_identifier(
 	}
 }
 
-fn review_token_supply(supply: &TokenAdminSupplyOp, op_ctx: Option<&OpContext>) -> Result<bool, Reply> {
+fn review_token_supply(supply: &TokenAdminSupplyOp, ctx: &SignBlockContext, op_ctx: Option<&OpContext>) -> Result<bool, Reply> {
 	let amount = supply.amount.as_bytes();
 
-	let amount_str = unsafe { format_amount_to_str(amount, &mut AMOUNT_BUF_1) };
+	// Try to get token address from block account (skip first byte for algorithm)
+	let token_address = if ctx.account_len == 34 {
+		&ctx.account[1..34]
+	} else {
+		&[]
+	};
+
+	// Format amount with token symbol if available
+	let amount_str = unsafe { format_token_amount_to_str(amount, token_address, &mut AMOUNT_BUF_1) };
 
 	let action_str = match supply.method {
 		AdjustMethodRelative::Add => "Mint",
@@ -1019,8 +1132,28 @@ fn review_token_balance(
 		return show_blind_signing(ctx, "Token Balance", op_ctx);
 	}
 
-	let token_str = unsafe { format_address_to_str(token, &mut ADDR_BUF_1) };
-	let amount_str = unsafe { format_amount_to_str(amount, &mut AMOUNT_BUF_1) };
+	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
+
+	// Check if token is in cache (to decide if we need separate Token field)
+	// Handle both 33-byte and 34-byte token formats
+	let lookup_bytes = if token.len() == 34 {
+		&token[1..]
+	} else if token.len() == 33 {
+		token
+	} else {
+		&[][..]
+	};
+
+	let token_in_cache = if lookup_bytes.len() == 33 {
+		if let Ok(token_arr) = <[u8; 33]>::try_from(lookup_bytes) {
+			let cache = crate::handlers::provide_token_info::get_token_cache();
+			cache.lookup(&token_arr).is_some()
+		} else {
+			false
+		}
+	} else {
+		false
+	};
 
 	let action_str = match balance.method {
 		AdjustMethod::Add => "Add",
@@ -1028,14 +1161,27 @@ fn review_token_balance(
 		AdjustMethod::Set => "Set",
 	};
 
+	let mut fields = [
+		Field { name: "", value: "" },
+		Field { name: "Action", value: action_str },
+		Field { name: "Amount", value: amount_str },
+	];
+	let mut count = 0;
+
+	// Only show separate Token field if token NOT in cache
+	if !token_in_cache {
+		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_1) };
+		fields[count] = Field { name: "Token", value: token_str };
+		count += 1;
+	}
+
+	// Add Action and Amount (already in array)
+	count += 2;
+
 	let title = op_ctx.map_or("Token Balance", |c| c.format_title("Token Balance"));
 	let approved = NbglReview::new()
 		.titles("Review", title, "Confirm transaction?")
-		.show(&[
-			Field { name: "Token", value: token_str },
-			Field { name: "Action", value: action_str },
-			Field { name: "Amount", value: amount_str },
-		]);
+		.show(&fields[..count]);
 
 	Ok(approved)
 }
@@ -1063,8 +1209,12 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 
 	let swap_str = unsafe { format_address_to_str(swap_id, &mut ADDR_BUF_1) };
 	let other_str = unsafe { format_address_to_str(other_id, &mut ADDR_BUF_2) };
-	let sell_amount_str = unsafe { format_amount_to_str(swap.sell.value.as_bytes(), &mut AMOUNT_BUF_1) };
-	let buy_amount_str = unsafe { format_amount_to_str(swap.buy.value.as_bytes(), &mut AMOUNT_BUF_2) };
+
+	// Format Sell and Buy amounts with token symbols (if cached)
+	let sell_token = swap.sell.token.as_bytes();
+	let buy_token = swap.buy.token.as_bytes();
+	let sell_amount_str = unsafe { format_token_amount_to_str(swap.sell.value.as_bytes(), sell_token, &mut AMOUNT_BUF_1) };
+	let buy_amount_str = unsafe { format_token_amount_to_str(swap.buy.value.as_bytes(), buy_token, &mut AMOUNT_BUF_2) };
 
 	let mut fields = [
 		Field { name: "Swap", value: swap_str },
@@ -1078,16 +1228,38 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 	let mut count = 4;
 
 	if let NullOr::Value(fee) = &swap.fee {
-		let fee_amount_str = unsafe { format_amount_to_str(fee.value.as_bytes(), &mut AMOUNT_BUF_3) };
+		// Determine which token to use for fee decimals (if any)
+		let fee_token_addr = if let NullOr::Value(fee_token) = &fee.token {
+			fee_token.as_bytes()
+		} else {
+			&[]  // No token specified, will use 0 decimals
+		};
+
+		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut AMOUNT_BUF_3) };
 		fields[count] = Field { name: "Fee", value: fee_amount_str };
 		count += 1;
 
 		if let NullOr::Value(fee_token) = &fee.token {
 			let fee_token_bytes = fee_token.as_bytes();
 			if fee_token_bytes.len() <= MAX_PUBKEY_LEN {
-				let fee_token_str = unsafe { format_address_to_str(fee_token_bytes, &mut SIGNER_BUF_1) };
-				fields[count] = Field { name: "Fee Token", value: fee_token_str };
-				count += 1;
+				// Check if fee token is in cache
+				let fee_token_in_cache = if fee_token_bytes.len() == 33 {
+					if let Ok(token_arr) = <[u8; 33]>::try_from(fee_token_bytes) {
+						let cache = crate::handlers::provide_token_info::get_token_cache();
+						cache.lookup(&token_arr).is_some()
+					} else {
+						false
+					}
+				} else {
+					false
+				};
+
+				// Only show separate Fee Token field if NOT in cache
+				if !fee_token_in_cache {
+					let fee_token_str = unsafe { format_token_to_str(fee_token_bytes, &mut SIGNER_BUF_1) };
+					fields[count] = Field { name: "Fee Token", value: fee_token_str };
+					count += 1;
+				}
 			}
 		}
 
@@ -1120,29 +1292,78 @@ fn review_cancel_swap(
 	}
 
 	let swap_str = unsafe { format_address_to_str(swap_id, &mut ADDR_BUF_1) };
-	let return_str = unsafe { format_amount_to_str(cancel.sell.value.as_bytes(), &mut AMOUNT_BUF_1) };
-	let token_str = unsafe { format_address_to_str(token, &mut ADDR_BUF_2) };
+	let return_str = unsafe { format_token_amount_to_str(cancel.sell.value.as_bytes(), token, &mut AMOUNT_BUF_1) };
+
+	// Check if token is in cache (to decide if we need separate Token field)
+	// Handle both 33-byte and 34-byte token formats
+	let lookup_bytes = if token.len() == 34 {
+		&token[1..]
+	} else if token.len() == 33 {
+		token
+	} else {
+		&[][..]
+	};
+
+	let token_in_cache = if lookup_bytes.len() == 33 {
+		if let Ok(token_arr) = <[u8; 33]>::try_from(lookup_bytes) {
+			let cache = crate::handlers::provide_token_info::get_token_cache();
+			cache.lookup(&token_arr).is_some()
+		} else {
+			false
+		}
+	} else {
+		false
+	};
 
 	let mut fields = [
 		Field { name: "Swap", value: swap_str },
 		Field { name: "Return", value: return_str },
-		Field { name: "Token", value: token_str },
+		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 	];
-	let mut count = 3;
+	let mut count = 2;
+
+	// Only show separate Token field if token NOT in cache
+	if !token_in_cache {
+		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_2) };
+		fields[count] = Field { name: "Token", value: token_str };
+		count += 1;
+	}
 
 	if let NullOr::Value(fee) = &cancel.fee {
-		let fee_amount_str = unsafe { format_amount_to_str(fee.value.as_bytes(), &mut AMOUNT_BUF_2) };
+		// Determine which token to use for fee decimals
+		let fee_token_addr = if let NullOr::Value(fee_token) = &fee.token {
+			fee_token.as_bytes()
+		} else {
+			token  // Use main swap token if fee token not specified
+		};
+
+		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut AMOUNT_BUF_2) };
 		fields[count] = Field { name: "Fee", value: fee_amount_str };
 		count += 1;
 
 		if let NullOr::Value(fee_token) = &fee.token {
 			let fee_token_bytes = fee_token.as_bytes();
 			if fee_token_bytes.len() <= MAX_PUBKEY_LEN {
-				let fee_token_str = unsafe { format_address_to_str(fee_token_bytes, &mut SIGNER_BUF_1) };
-				fields[count] = Field { name: "Fee Token", value: fee_token_str };
-				count += 1;
+				// Check if fee token is in cache
+				let fee_token_in_cache = if fee_token_bytes.len() == 33 {
+					if let Ok(token_arr) = <[u8; 33]>::try_from(fee_token_bytes) {
+						let cache = crate::handlers::provide_token_info::get_token_cache();
+						cache.lookup(&token_arr).is_some()
+					} else {
+						false
+					}
+				} else {
+					false
+				};
+
+				// Only show separate Fee Token field if NOT in cache
+				if !fee_token_in_cache {
+					let fee_token_str = unsafe { format_token_to_str(fee_token_bytes, &mut SIGNER_BUF_1) };
+					fields[count] = Field { name: "Fee Token", value: fee_token_str };
+					count += 1;
+				}
 			}
 		}
 	}
@@ -1215,19 +1436,102 @@ fn format_base_permissions(base: u64, buf: &mut [u8]) -> usize {
 }
 
 /// Format a public key to an address string using a static buffer.
-/// Returns a static string reference to the formatted address.
-fn format_address_to_str(pubkey: &[u8], buf: &mut [u8]) -> &'static str {
+/// Returns a string reference to the formatted address.
+fn format_address_to_str<'a>(pubkey: &[u8], buf: &'a mut [u8]) -> &'a str {
 	unsafe {
 		let len = generate_address(pubkey, Algorithm::from_pubkey_prefix(pubkey), buf);
 		core::str::from_utf8_unchecked(&buf[..len])
 	}
 }
 
+/// Format a token address, using symbol from cache if available.
+/// Falls back to full address if not in cache.
+fn format_token_to_str<'a>(token_address: &[u8], buf: &'a mut [u8]) -> &'a str {
+	// Try to lookup in token cache
+	// Handle both 33-byte (compressed key only) and 34-byte (algo prefix + key) formats
+	let lookup_bytes = if token_address.len() == 34 {
+		// Skip algorithm prefix byte for 34-byte tokens (used in CreateSwap)
+		&token_address[1..]
+	} else if token_address.len() == 33 {
+		// Use as-is for 33-byte tokens (used in Send/Receive)
+		token_address
+	} else {
+		// Invalid length - fall back to full address
+		return format_address_to_str(token_address, buf);
+	};
+
+	if let Ok(token_addr_arr) = <[u8; 33]>::try_from(lookup_bytes) {
+		let cache = crate::handlers::provide_token_info::get_token_cache();
+
+		if let Some(entry) = cache.lookup(&token_addr_arr) {
+			// Found in cache - return symbol
+			let symbol_len = entry.symbol_len as usize;
+			buf[..symbol_len].copy_from_slice(&entry.symbol[..symbol_len]);
+			return unsafe { core::str::from_utf8_unchecked(&buf[..symbol_len]) };
+		}
+	}
+
+	// Not in cache - fall back to full address
+	format_address_to_str(token_address, buf)
+}
+
 /// Format an amount to a decimal string using a static buffer.
-/// Returns a static string reference to the formatted amount.
-fn format_amount_to_str(bytes: &[u8], buf: &mut [u8]) -> &'static str {
+/// Returns a string reference to the formatted amount.
+fn format_amount_to_str<'a>(bytes: &[u8], buf: &'a mut [u8]) -> &'a str {
 	unsafe {
 		let len = format_amount(bytes, buf);
+		core::str::from_utf8_unchecked(&buf[..len])
+	}
+}
+
+/// Format a token amount with decimal point and symbol (e.g., "1.0 SYMBOL").
+/// If token is in cache, appends symbol after amount.
+/// Falls back to plain amount if token not found in cache.
+fn format_token_amount_to_str<'a>(amount_bytes: &[u8], token_address: &[u8], buf: &'a mut [u8]) -> &'a str {
+	// Lookup token to get decimals and symbol
+	// Handle both 33-byte (compressed key only) and 34-byte (algo prefix + key) formats
+	let lookup_bytes = if token_address.len() == 34 {
+		// Skip algorithm prefix byte for 34-byte tokens
+		&token_address[1..]
+	} else if token_address.len() == 33 {
+		// Use as-is for 33-byte tokens
+		token_address
+	} else {
+		// Invalid length - no token info
+		&[][..]
+	};
+
+	let token_info = if lookup_bytes.len() == 33 {
+		if let Ok(token_arr) = <[u8; 33]>::try_from(lookup_bytes) {
+			let cache = crate::handlers::provide_token_info::get_token_cache();
+			cache.lookup(&token_arr)
+		} else {
+			None
+		}
+	} else {
+		None
+	};
+
+	unsafe {
+		let mut len = if let Some(entry) = token_info {
+			// Format with decimals
+			format_amount_with_decimals(amount_bytes, entry.decimals, buf)
+		} else {
+			// No decimals if token not in cache
+			format_amount_with_decimals(amount_bytes, 0, buf)
+		};
+
+		// Append symbol if token was in cache
+		if let Some(entry) = token_info {
+			let symbol_len = entry.symbol_len as usize;
+			if len + 1 + symbol_len <= buf.len() {
+				buf[len] = b' ';
+				len += 1;
+				buf[len..len + symbol_len].copy_from_slice(&entry.symbol[..symbol_len]);
+				len += symbol_len;
+			}
+		}
+
 		core::str::from_utf8_unchecked(&buf[..len])
 	}
 }
@@ -1259,4 +1563,91 @@ fn format_amount(bytes: &[u8], buf: &mut [u8]) -> usize {
 	let value = u128::from_be_bytes(padded);
 
 	format_u128(value, buf)
+}
+
+/// Format amount with decimal point based on decimals parameter.
+/// Returns number of bytes written to buf.
+/// Example: amount=1000000, decimals=6 -> "1.0" (trailing zeros trimmed)
+fn format_amount_with_decimals(bytes: &[u8], decimals: u8, buf: &mut [u8]) -> usize {
+	if decimals == 0 {
+		return format_amount(bytes, buf);
+	}
+
+	// Convert to u128
+	let bytes = der::asn1::UintRef::new(bytes)
+		.map(|u| u.as_bytes())
+		.unwrap_or(bytes);
+
+	let mut padded = [0u8; 16];
+	let start = 16usize.saturating_sub(bytes.len());
+	padded[start..].copy_from_slice(&bytes[..bytes.len().min(16)]);
+	let value = u128::from_be_bytes(padded);
+
+	// Format as integer first (into temp buffer)
+	let mut temp = [0u8; 40];
+	let int_len = format_u128(value, &mut temp);
+
+	let decimals = decimals as usize;
+
+	// If number is smaller than decimal places, add leading zeros
+	if int_len <= decimals {
+		buf[0] = b'0';
+		buf[1] = b'.';
+		let mut pos = 2;
+
+		// Add leading zeros after decimal point
+		let leading_zeros = decimals - int_len;
+		for _ in 0..leading_zeros {
+			if pos < buf.len() {
+				buf[pos] = b'0';
+				pos += 1;
+			}
+		}
+
+		// Add the actual digits
+		let copy_len = int_len.min(buf.len() - pos);
+		buf[pos..pos + copy_len].copy_from_slice(&temp[..copy_len]);
+		pos += copy_len;
+
+		// Trim trailing zeros (keep at least one decimal place)
+		while pos > 3 && buf[pos - 1] == b'0' {
+			pos -= 1;
+		}
+
+		return pos;
+	}
+
+	// Normal case: insert decimal point
+	let integer_part_len = int_len - decimals;
+
+	// Copy integer part
+	let mut pos = 0;
+	for i in 0..integer_part_len {
+		if pos < buf.len() {
+			buf[pos] = temp[i];
+			pos += 1;
+		}
+	}
+
+	// Add decimal point
+	if pos < buf.len() {
+		buf[pos] = b'.';
+		pos += 1;
+	}
+
+	// Copy fractional part
+	for i in integer_part_len..int_len {
+		if pos < buf.len() {
+			buf[pos] = temp[i];
+			pos += 1;
+		}
+	}
+
+	// Trim trailing zeros (keep at least one decimal place)
+	let decimal_point_pos = integer_part_len;
+	while pos > decimal_point_pos + 2 && buf[pos - 1] == b'0' {
+		pos -= 1;
+	}
+
+	pos
 }

@@ -58,14 +58,22 @@ impl SignMessageContext {
 }
 
 /// Global signing context (single signing session at a time)
-static mut SIGN_MSG_CTX: SignMessageContext = SignMessageContext::new();
+static mut SIGN_MSG_CTX: core::mem::MaybeUninit<SignMessageContext> = core::mem::MaybeUninit::uninit();
 
 /// Global SHA3-256 hasher for streaming
 static mut MSG_HASHER: Option<Sha3Hasher> = None;
 
 /// Get mutable reference to signing context
 fn get_ctx() -> &'static mut SignMessageContext {
-	unsafe { &mut SIGN_MSG_CTX }
+	unsafe {
+		// Initialize on first access
+		static mut INITIALIZED: bool = false;
+		if !INITIALIZED {
+			SIGN_MSG_CTX.write(SignMessageContext::new());
+			INITIALIZED = true;
+		}
+		SIGN_MSG_CTX.assume_init_mut()
+	}
 }
 
 /// Get mutable reference to hasher
