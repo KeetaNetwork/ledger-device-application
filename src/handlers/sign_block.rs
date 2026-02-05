@@ -3,6 +3,7 @@
 //! Parses operations incrementally for clear signing, falls back to blind signing on failure.
 
 use super::common::{format_bytes, format_u128, sign_hash, SignPhase};
+use keetanetwork_permissions::BASE_PERMISSIONS;
 use crate::crypto::{
 	der_to_raw_signature, derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, Sha3Hasher,
 	MAX_ADDRESS_LEN,
@@ -633,6 +634,7 @@ static mut AMOUNT_BUF_1: [u8; 40] = [0; 40];
 static mut AMOUNT_BUF_2: [u8; 40] = [0; 40];
 static mut AMOUNT_BUF_3: [u8; 40] = [0; 40];
 static mut PERM_BUF: [u8; 128] = [0; 128];
+static mut PERM_EXT_BUF: [u8; 128] = [0; 128];
 static mut SIGNER_BUF_1: [u8; MAX_ADDRESS_LEN] = [0; MAX_ADDRESS_LEN];
 static mut SIGNER_BUF_2: [u8; MAX_ADDRESS_LEN] = [0; MAX_ADDRESS_LEN];
 static mut OP_COUNT_BUF: [u8; 32] = [0u8; 32];
@@ -834,6 +836,17 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 		}
 	});
 
+	let ext_perm_str: Option<&str> = info.default_permission.as_ref().and_then(|p| {
+		if p.external == 0 {
+			None
+		} else {
+			unsafe {
+				let len = format_external_permissions(p.external, &mut PERM_EXT_BUF);
+				Some(core::str::from_utf8_unchecked(&PERM_EXT_BUF[..len]))
+			}
+		}
+	});
+
 	let meta_result = unsafe { decode_metadata(metadata_raw, &mut META_DECODE_BUF) };
 
 	match meta_result {
@@ -842,11 +855,17 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 				Field { name: "Name", value: name },
 				Field { name: "Description", value: desc },
 				Field { name: "", value: "" },
+				Field { name: "", value: "" },
 			];
 			let mut count = 2;
 
 			if let Some(perm_str) = default_perm_str {
-				fields[count] = Field { name: "Default Perm", value: perm_str };
+				fields[count] = Field { name: "Default Permissions", value: perm_str };
+				count += 1;
+			}
+
+			if let Some(ext_str) = ext_perm_str {
+				fields[count] = Field { name: "External Perms", value: ext_str };
 				count += 1;
 			}
 
@@ -859,6 +878,7 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 			let mut fields = [
 				Field { name: "Name", value: name },
 				Field { name: "Description", value: desc },
+				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
@@ -882,7 +902,12 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 			}
 
 			if let Some(perm_str) = default_perm_str {
-				fields[count] = Field { name: "Default Perm", value: perm_str };
+				fields[count] = Field { name: "Default Permissions", value: perm_str };
+				count += 1;
+			}
+
+			if let Some(ext_str) = ext_perm_str {
+				fields[count] = Field { name: "External Perms", value: ext_str };
 				count += 1;
 			}
 
@@ -896,11 +921,17 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 				Field { name: "Name", value: name },
 				Field { name: "Description", value: desc },
 				Field { name: "", value: "" },
+				Field { name: "", value: "" },
 			];
 			let mut count = 2;
 
 			if let Some(perm_str) = default_perm_str {
-				fields[count] = Field { name: "Default Perm", value: perm_str };
+				fields[count] = Field { name: "Default Permissions", value: perm_str };
+				count += 1;
+			}
+
+			if let Some(ext_str) = ext_perm_str {
+				fields[count] = Field { name: "External Perms", value: ext_str };
 				count += 1;
 			}
 
@@ -944,13 +975,30 @@ fn review_modify_permissions(
 		None => "Clear",
 	};
 
+	let ext_perm_str: Option<&str> = perms.permissions.value().and_then(|p| {
+		if p.external == 0 {
+			None
+		} else {
+			unsafe {
+				let len = format_external_permissions(p.external, &mut PERM_EXT_BUF);
+				Some(core::str::from_utf8_unchecked(&PERM_EXT_BUF[..len]))
+			}
+		}
+	});
+
 	let mut fields = [
 		Field { name: "Principal", value: principal_str },
 		Field { name: "Action", value: action_str },
 		Field { name: "Permissions", value: perm_str },
 		Field { name: "", value: "" },
+		Field { name: "", value: "" },
 	];
 	let mut count = 3;
+
+	if let Some(ext_str) = ext_perm_str {
+		fields[count] = Field { name: "External Perms", value: ext_str };
+		count += 1;
+	}
 
 	if let Some(target) = &perms.target {
 		let target_bytes = target.as_bytes();
@@ -976,11 +1024,17 @@ fn review_create_identifier(
 ) -> Result<bool, Reply> {
 	let id = create.identifier.as_bytes();
 
+	let type_name = match &create.create_arguments {
+		Some(CreateIdentifierArgs::Multisig(_)) => "Create Multisig",
+		Some(CreateIdentifierArgs::Swap(_)) => "Create Swap",
+		None => "Create Token",
+	};
+
 	if id.len() > MAX_PUBKEY_LEN {
-		return show_blind_signing(ctx, "Create ID", op_ctx);
+		return show_blind_signing(ctx, type_name, op_ctx);
 	}
 
-	let title = op_ctx.map_or("Create ID", |c| c.format_title("Create ID"));
+	let title = op_ctx.map_or(type_name, |c| c.format_title(type_name));
 
 	let id_str = unsafe { format_address_to_str(id, &mut ADDR_BUF_1) };
 
@@ -1376,60 +1430,78 @@ fn review_cancel_swap(
 	Ok(approved)
 }
 
-/// Format permission bits to comma-separated names, returns bytes written.
+/// Format base permission bits as comma-separated names, returns bytes written.
+/// Appends "UNKNOWN" if unrecognized bits are present.
 fn format_base_permissions(base: u64, buf: &mut [u8]) -> usize {
-	const ACCESS: u64 = 1 << 0;
-	const OWNER: u64 = 1 << 1;
-	const ADMIN: u64 = 1 << 2;
-	const UPDATE_INFO: u64 = 1 << 3;
-	const SEND_ON_BEHALF: u64 = 1 << 4;
-	const TOKEN_CREATE: u64 = 1 << 5;
-	const TOKEN_SUPPLY: u64 = 1 << 6;
-	const TOKEN_BALANCE: u64 = 1 << 7;
-	const STORAGE_CREATE: u64 = 1 << 8;
-	const STORAGE_HOLD: u64 = 1 << 9;
-	const STORAGE_DEPOSIT: u64 = 1 << 10;
-	const PERM_ADD: u64 = 1 << 11;
-	const PERM_REMOVE: u64 = 1 << 12;
-	const MANAGE_CERT: u64 = 1 << 13;
-	const MULTISIG_SIGNER: u64 = 1 << 14;
-
-	const PERMS: [(u64, &[u8]); 15] = [
-		(ACCESS, b"ACCESS"),
-		(OWNER, b"OWNER"),
-		(ADMIN, b"ADMIN"),
-		(UPDATE_INFO, b"INFO"),
-		(SEND_ON_BEHALF, b"SEND"),
-		(TOKEN_CREATE, b"T_CREATE"),
-		(TOKEN_SUPPLY, b"T_SUPPLY"),
-		(TOKEN_BALANCE, b"T_BALANCE"),
-		(STORAGE_CREATE, b"S_CREATE"),
-		(STORAGE_HOLD, b"S_HOLD"),
-		(STORAGE_DEPOSIT, b"S_DEPOSIT"),
-		(PERM_ADD, b"P_ADD"),
-		(PERM_REMOVE, b"P_REMOVE"),
-		(MANAGE_CERT, b"CERT"),
-		(MULTISIG_SIGNER, b"MULTISIG"),
-	];
-
+	let mut remaining = base;
 	let mut pos = 0;
 	let mut first = true;
 
-	for (mask, name) in PERMS {
-		if base & mask != 0 {
+	for &(mask, name) in &BASE_PERMISSIONS {
+		if remaining & mask != 0 {
 			if !first && pos + 2 < buf.len() {
 				buf[pos] = b',';
 				buf[pos + 1] = b' ';
 				pos += 2;
 			}
 			first = false;
+			remaining &= !mask;
 
-			let name_len = name.len();
+			let name_bytes = name.as_bytes();
+			let name_len = name_bytes.len();
 			if pos + name_len <= buf.len() {
-				buf[pos..pos + name_len].copy_from_slice(name);
+				buf[pos..pos + name_len].copy_from_slice(name_bytes);
 				pos += name_len;
 			}
 		}
+	}
+
+	if remaining != 0 {
+		if !first && pos + 2 < buf.len() {
+			buf[pos] = b',';
+			buf[pos + 1] = b' ';
+			pos += 2;
+		}
+		let warn = b"UNKNOWN";
+		let warn_len = warn.len().min(buf.len().saturating_sub(pos));
+		buf[pos..pos + warn_len].copy_from_slice(&warn[..warn_len]);
+		pos += warn_len;
+	}
+
+	pos
+}
+
+/// Format external permission bits as `value = [bit positions]`, returns bytes written.
+fn format_external_permissions(external: u64, buf: &mut [u8]) -> usize {
+	if external == 0 {
+		return 0;
+	}
+
+	let mut pos = 0;
+	pos += format_u128(external as u128, &mut buf[pos..]);
+
+	let eq = b" = [";
+	if pos + eq.len() <= buf.len() {
+		buf[pos..pos + eq.len()].copy_from_slice(eq);
+		pos += eq.len();
+	}
+
+	let mut first = true;
+	for bit in 0..64u32 {
+		if external & (1u64 << bit) != 0 {
+			if !first && pos + 2 < buf.len() {
+				buf[pos] = b',';
+				buf[pos + 1] = b' ';
+				pos += 2;
+			}
+			first = false;
+			pos += format_u128(bit as u128, &mut buf[pos..]);
+		}
+	}
+
+	if pos < buf.len() {
+		buf[pos] = b']';
+		pos += 1;
 	}
 
 	pos

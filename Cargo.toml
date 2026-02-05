@@ -34,6 +34,7 @@ include_gif = { version = "1.2", optional = true }
 sha3 = { version = "0.10", default-features = false }
 der = { version = "0.7", default-features = false }
 keetanetwork-block = { git = "https://github.com/KeetaNetwork/node-rs", branch = "feat/block", default-features = false }
+keetanetwork-permissions = { git = "https://github.com/KeetaNetwork/node-rs", branch = "feat/block" }
 base32ct = { version = "0.2", default-features = false }
 base64ct = { version = "1.8", default-features = false }
 
