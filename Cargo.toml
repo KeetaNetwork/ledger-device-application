@@ -7,22 +7,22 @@ authors = ["Keeta Network"]
 description = "Keeta Network application for Ledger hardware wallets"
 
 [package.metadata.ledger]
-curve = ["secp256k1"]
+curve = ["secp256k1", "ed25519", "secp256r1"]
 flags = "0"
 path = ["44'/12345'"]
 name = "Keeta"
 
 [package.metadata.ledger.nanosplus]
-icon = "icons/keeta_14x14.gif"
+icon = "icons/keeta_14x14.png"
 
 [package.metadata.ledger.nanox]
-icon = "icons/keeta_14x14.gif"
+icon = "icons/keeta_14x14.png"
 
 [package.metadata.ledger.stax]
-icon = "icons/keeta_32x32.gif"
+icon = "icons/keeta_32x32.png"
 
 [package.metadata.ledger.flex]
-icon = "icons/keeta_40x40.gif"
+icon = "icons/keeta_40x40.png"
 
 [features]
 default = ["device"]

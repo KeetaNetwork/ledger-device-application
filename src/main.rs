@@ -67,11 +67,11 @@ mod device {
 	// App icon for home screen (device-specific sizes)
 	#[cfg(any(target_os = "stax", target_os = "flex"))]
 	const KEETA_ICON: NbglGlyph =
-		NbglGlyph::from_include(include_gif!("icons/keeta_64x64.gif", NBGL));
+		NbglGlyph::from_include(include_gif!("icons/keeta_64x64.png", NBGL));
 
 	#[cfg(any(target_os = "nanosplus", target_os = "nanox"))]
 	const KEETA_ICON: NbglGlyph =
-		NbglGlyph::from_include(include_gif!("icons/keeta_14x14.gif", NBGL));
+		NbglGlyph::from_include(include_gif!("icons/keeta_14x14.png", NBGL));
 
 	/// Settings strings for the settings menu
 	const SETTINGS_STRINGS: [[&str; 2]; 1] = [["Blind signing", "Enable transaction blind signing"]];
