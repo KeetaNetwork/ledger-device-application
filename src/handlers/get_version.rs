@@ -15,6 +15,7 @@
 //! - Minor version (1 byte)
 //! - Patch version (1 byte)
 
+use crate::settings::is_blind_signing_enabled;
 use ledger_device_sdk::io::{Comm, Reply};
 
 /// Application version
@@ -28,7 +29,10 @@ const FLAG_BLIND_SIGNING_ENABLED: u8 = 0x01;
 /// Handle GET_VERSION command
 pub fn handler_get_version(comm: &mut Comm) -> Result<(), Reply> {
 	// Build flags byte based on app configuration
-	let flags: u8 = 0x00; // TODO: Set FLAG_BLIND_SIGNING_ENABLED when blind signing is enabled
+	let mut flags: u8 = 0x00;
+	if is_blind_signing_enabled() {
+		flags |= FLAG_BLIND_SIGNING_ENABLED;
+	}
 
 	// Append response: flags first, then version (Ethereum convention)
 	comm.append(&[flags, VERSION_MAJOR, VERSION_MINOR, VERSION_PATCH]);

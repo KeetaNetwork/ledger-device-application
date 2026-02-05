@@ -15,6 +15,9 @@ pub use crypto::Algorithm;
 #[cfg(feature = "device")]
 mod handlers;
 
+#[cfg(feature = "device")]
+pub mod settings;
+
 // ============================================================================
 // Device-only code
 // ============================================================================
@@ -26,6 +29,7 @@ mod device {
 	use super::handlers::provide_token_info::handler_provide_token_info;
 	use super::handlers::sign_block::handler_sign_block;
 	use super::handlers::sign_message::handler_sign_message;
+	use super::settings::get_settings;
 	use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
 	use ledger_device_sdk::nbgl::{init_comm, NbglGlyph, NbglHomeAndSettings};
 	use ledger_device_sdk::include_gif;
@@ -69,6 +73,9 @@ mod device {
 	const KEETA_ICON: NbglGlyph =
 		NbglGlyph::from_include(include_gif!("icons/keeta_14x14.gif", NBGL));
 
+	/// Settings strings for the settings menu
+	const SETTINGS_STRINGS: [[&str; 2]; 1] = [["Blind signing", "Enable transaction blind signing"]];
+
 	/// Application entry point
 	#[unsafe(no_mangle)]
 	pub extern "C" fn sample_main() {
@@ -77,9 +84,13 @@ mod device {
 		// Initialize NBGL for touch input handling
 		init_comm(&mut comm);
 
-		// Create home screen (universal NBGL API for all devices)
+		// Get settings storage for the home screen
+		let settings = get_settings();
+
+		// Create home screen with settings (universal NBGL API for all devices)
 		let mut home = NbglHomeAndSettings::new()
 			.glyph(&KEETA_ICON)
+			.settings(settings.get_mut(), &SETTINGS_STRINGS)
 			.infos("Keeta", env!("CARGO_PKG_VERSION"), "Keeta");
 
 		// Show home screen initially

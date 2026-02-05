@@ -1,8 +1,10 @@
 //! SIGN_BLOCK handler (INS 0x02).
 //! Streaming protocol: FIRST (index + data), ADD (more data), LAST (final + sign).
 //! Parses operations incrementally for clear signing, falls back to blind signing on failure.
+//! Blind signing requires the user to enable it in app settings.
 
 use super::common::{derive_signer_address, format_bytes, format_u128, get_signer_address_str, sign_hash, SignPhase};
+use crate::settings::is_blind_signing_enabled;
 use keetanetwork_permissions::BASE_PERMISSIONS;
 use crate::crypto::{
 	der_to_raw_signature, derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, Sha3Hasher,
@@ -931,6 +933,14 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 			Ok(approved)
 		}
 		MetadataDisplay::Unknown | MetadataDisplay::Invalid => {
+			// Check if blind signing is enabled in settings
+			if !is_blind_signing_enabled() {
+				// Blind signing is disabled - show error and reject
+				use ledger_device_sdk::nbgl::NbglStatus;
+				NbglStatus::new().text("Blind signing must be\nenabled in Settings").show(false);
+				return Ok(false);
+			}
+
 			let mut fields = [
 				Field { name: "Account", value: signer_str },
 				Field { name: "Name", value: name },
@@ -1645,6 +1655,14 @@ fn format_token_amount_to_str<'a>(amount_bytes: &[u8], token_address: &[u8], buf
 }
 
 fn show_blind_signing(ctx: &SignBlockContext, op_name: &str, op_ctx: Option<&OpContext>) -> Result<bool, Reply> {
+	// Check if blind signing is enabled in settings
+	if !is_blind_signing_enabled() {
+		// Blind signing is disabled - show error and reject
+		use ledger_device_sdk::nbgl::NbglStatus;
+		NbglStatus::new().text("Blind signing must be\nenabled in Settings").show(false);
+		return Ok(false);
+	}
+
 	static mut SIZE_BUF: [u8; 16] = [0u8; 16];
 	let signer_str = get_signer_address_str();
 	let size_str = unsafe {

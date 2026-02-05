@@ -9,8 +9,10 @@
 //!
 //! The device displays the full message with automatic pagination (clear signing)
 //! or a warning for very large/binary messages (blind signing).
+//! Blind signing requires the user to enable it in app settings.
 
 use super::common::{derive_signer_address, format_bytes, get_signer_address_str, sign_hash, SignPhase};
+use crate::settings::is_blind_signing_enabled;
 use crate::crypto::{derive_keeta_seed, derive_private_key, der_to_raw_signature, parse_index, Algorithm, Sha3Hasher};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{Field, NbglReview};
@@ -272,6 +274,14 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 				Field { name: "Size", value: size_str },
 			])
 	} else {
+		// Check if blind signing is enabled in settings
+		if !is_blind_signing_enabled() {
+			// Blind signing is disabled - show error and reject
+			use ledger_device_sdk::nbgl::NbglStatus;
+			NbglStatus::new().text("Blind signing must be\nenabled in Settings").show(false);
+			return Ok(false);
+		}
+
 		NbglReview::new()
 			.blind()
 			.titles("Review", "Sign Message", "Confirm signing?")
