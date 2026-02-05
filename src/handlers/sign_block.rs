@@ -5,7 +5,7 @@
 
 use super::common::{derive_signer_address, format_bytes, format_u128, get_signer_address_str, sign_hash, SignPhase};
 use crate::settings::is_blind_signing_enabled;
-use keetanetwork_permissions::BASE_PERMISSIONS;
+use keetanetwork_block::permissions::BASE_PERMISSIONS;
 use crate::crypto::{
 	der_to_raw_signature, derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, Sha3Hasher,
 	MAX_ADDRESS_LEN,
@@ -833,7 +833,7 @@ fn review_set_rep(rep: &SetRepOp, op_ctx: Option<&OpContext>) -> Result<bool, Re
 static mut META_DECODE_BUF: [u8; 512] = [0u8; 512];
 
 fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool, Reply> {
-	use super::metadata::{decode_metadata, MetadataDisplay};
+	use keetanetwork_block::metadata::{decode_metadata, MetadataDisplay};
 	let title = op_ctx.map_or("Set Info", |c| c.format_title("Set Info"));
 
 	let signer_str = get_signer_address_str();
