@@ -3,11 +3,8 @@
 //! Request: P1=display, P2=algorithm, Data=[index:4BE]
 //! Response: [pubkey_len:1][pubkey][address_len:1][address]
 
-use crate::crypto::{
-	compress_pubkey, derive_keeta_seed, derive_private_key, generate_address, parse_index,
-	Algorithm, MAX_ADDRESS_LEN,
-};
-use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1};
+use super::common::derive_pubkey_and_address;
+use crate::crypto::{parse_index, Algorithm, MAX_ADDRESS_LEN};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::NbglAddressReview;
 
@@ -22,39 +19,10 @@ pub fn handler_get_public_key(comm: &mut Comm, display: bool) -> Result<(), Repl
 	// Parse index from data
 	let index = parse_index(data)?;
 
-	// Derive Keeta seed from Ledger master seed
-	let seed = derive_keeta_seed()?;
-
-	// Derive private key using HKDF
-	let private_key = derive_private_key(&seed, index, algorithm).map_err(|_| StatusWords::Unknown)?;
-
-	// Get public key based on algorithm (use stack allocation, no heap)
-	let mut pubkey_bytes = [0u8; 33];
-	let pubkey_len = match algorithm {
-		Algorithm::Secp256k1 => {
-			let secret = Secp256k1::from(&private_key);
-			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
-			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
-			33
-		}
-		Algorithm::Ed25519 => {
-			let secret = Ed25519::from(&private_key);
-			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
-			pubkey_bytes[..32].copy_from_slice(&pubkey.pubkey[..32]);
-			32
-		}
-		Algorithm::Secp256r1 => {
-			let secret = Secp256r1::from(&private_key);
-			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
-			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
-			33
-		}
-	};
-
-	// Generate address
+	// Derive public key and address
 	let mut address_buf = [0u8; MAX_ADDRESS_LEN];
-	let pubkey_slice = &pubkey_bytes[..pubkey_len];
-	let address_len = generate_address(pubkey_slice, algorithm, &mut address_buf);
+	let (pubkey_bytes, pubkey_len, address_len) =
+		derive_pubkey_and_address(index, algorithm, &mut address_buf)?;
 
 	// Display on device if requested
 	if display {

@@ -10,7 +10,7 @@
 //! The device displays the full message with automatic pagination (clear signing)
 //! or a warning for very large/binary messages (blind signing).
 
-use super::common::{format_bytes, sign_hash, SignPhase};
+use super::common::{derive_signer_address, format_bytes, get_signer_address_str, sign_hash, SignPhase};
 use crate::crypto::{derive_keeta_seed, derive_private_key, der_to_raw_signature, parse_index, Algorithm, Sha3Hasher};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{Field, NbglReview};
@@ -112,6 +112,9 @@ fn handle_first(data: &[u8], algorithm: Algorithm) -> Result<(), Reply> {
 	ctx.index = parse_index(&data[..4])?;
 	ctx.algorithm = algorithm;
 	ctx.active = true;
+
+	// Derive and cache the signer's address for review screens
+	derive_signer_address(ctx.index, ctx.algorithm)?;
 
 	// Get message data (after index)
 	let msg_data = &data[4..];
@@ -243,6 +246,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 	// Format byte count for display
 	static mut SIZE_BUF: [u8; 16] = [0u8; 16];
+	let signer_str = get_signer_address_str();
 	let size_str = unsafe {
 		let len = format_bytes(ctx.bytes_received, &mut SIZE_BUF);
 		core::str::from_utf8_unchecked(&SIZE_BUF[..len])
@@ -263,6 +267,7 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 		NbglReview::new()
 			.titles("Review", "Sign Message", "Confirm signing?")
 			.show(&[
+				Field { name: "Account", value: signer_str },
 				Field { name: "Message", value: msg },
 				Field { name: "Size", value: size_str },
 			])
@@ -270,7 +275,10 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 		NbglReview::new()
 			.blind()
 			.titles("Review", "Sign Message", "Confirm signing?")
-			.show(&[Field { name: "Size", value: size_str }])
+			.show(&[
+				Field { name: "Account", value: signer_str },
+				Field { name: "Size", value: size_str },
+			])
 	};
 
 	Ok(approved)

@@ -2,7 +2,7 @@
 //! Streaming protocol: FIRST (index + data), ADD (more data), LAST (final + sign).
 //! Parses operations incrementally for clear signing, falls back to blind signing on failure.
 
-use super::common::{format_bytes, format_u128, sign_hash, SignPhase};
+use super::common::{derive_signer_address, format_bytes, format_u128, get_signer_address_str, sign_hash, SignPhase};
 use keetanetwork_permissions::BASE_PERMISSIONS;
 use crate::crypto::{
 	der_to_raw_signature, derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, Sha3Hasher,
@@ -176,6 +176,9 @@ fn handle_first(data: &[u8], algorithm: Algorithm) -> Result<(), Reply> {
 	ctx.index = parse_index(&data[..4])?;
 	ctx.algorithm = algorithm;
 	ctx.active = true;
+
+	// Derive and cache the signer's address for review screens
+	derive_signer_address(ctx.index, ctx.algorithm)?;
 
 	let block_data = &data[4..];
 	if let Some(hasher) = get_hasher() {
@@ -671,6 +674,7 @@ fn review_send(send: &SendOp, ctx: &SignBlockContext, op_ctx: Option<&OpContext>
 		return show_blind_signing(ctx, "Send", op_ctx);
 	}
 
+	let signer_str = get_signer_address_str();
 	let to_str = unsafe { format_address_to_str(to, &mut ADDR_BUF_1) };
 	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
 
@@ -696,12 +700,13 @@ fn review_send(send: &SendOp, ctx: &SignBlockContext, op_ctx: Option<&OpContext>
 	};
 
 	let mut fields = [
+		Field { name: "From", value: signer_str },
 		Field { name: "To", value: to_str },
 		Field { name: "Amount", value: amount_str },
 		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 	];
-	let mut count = 2;
+	let mut count = 3;
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
@@ -736,6 +741,7 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 		return show_blind_signing(ctx, "Receive", op_ctx);
 	}
 
+	let signer_str = get_signer_address_str();
 	let from_str = unsafe { format_address_to_str(from, &mut ADDR_BUF_1) };
 	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
 
@@ -767,13 +773,14 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 	};
 
 	let mut fields = [
+		Field { name: "Account", value: signer_str },
 		Field { name: "From", value: from_str },
 		Field { name: "Amount", value: amount_str },
 		Field { name: "", value: "" },
-		Field { name: "Exact Match", value: exact_str },
+		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 	];
-	let mut count = 2;
+	let mut count = 3;
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
@@ -807,12 +814,16 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 fn review_set_rep(rep: &SetRepOp, op_ctx: Option<&OpContext>) -> Result<bool, Reply> {
 	let to = rep.to.as_bytes();
 
+	let signer_str = get_signer_address_str();
 	let rep_str = unsafe { format_address_to_str(to, &mut ADDR_BUF_1) };
 
 	let title = op_ctx.map_or("Set Rep", |c| c.format_title("Set Rep"));
 	let approved = NbglReview::new()
 		.titles("Review", title, "Confirm transaction?")
-		.show(&[Field { name: "Representative", value: rep_str }]);
+		.show(&[
+			Field { name: "Account", value: signer_str },
+			Field { name: "Representative", value: rep_str },
+		]);
 
 	Ok(approved)
 }
@@ -823,6 +834,7 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 	use super::metadata::{decode_metadata, MetadataDisplay};
 	let title = op_ctx.map_or("Set Info", |c| c.format_title("Set Info"));
 
+	let signer_str = get_signer_address_str();
 	let name = info.name.as_str();
 	let desc = info.description.as_str();
 	let metadata_raw = info.metadata.as_str();
@@ -852,12 +864,13 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 	match meta_result {
 		MetadataDisplay::Empty => {
 			let mut fields = [
+				Field { name: "Account", value: signer_str },
 				Field { name: "Name", value: name },
 				Field { name: "Description", value: desc },
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 			];
-			let mut count = 2;
+			let mut count = 3;
 
 			if let Some(perm_str) = default_perm_str {
 				fields[count] = Field { name: "Default Permissions", value: perm_str };
@@ -876,6 +889,7 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 		}
 		MetadataDisplay::Decoded(meta) => {
 			let mut fields = [
+				Field { name: "Account", value: signer_str },
 				Field { name: "Name", value: name },
 				Field { name: "Description", value: desc },
 				Field { name: "", value: "" },
@@ -884,7 +898,7 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 			];
-			let mut count = 2;
+			let mut count = 3;
 
 			if let Some(symbol) = meta.symbol_str() {
 				fields[count] = Field { name: "Symbol", value: symbol };
@@ -918,12 +932,13 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 		}
 		MetadataDisplay::Unknown | MetadataDisplay::Invalid => {
 			let mut fields = [
+				Field { name: "Account", value: signer_str },
 				Field { name: "Name", value: name },
 				Field { name: "Description", value: desc },
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 			];
-			let mut count = 2;
+			let mut count = 3;
 
 			if let Some(perm_str) = default_perm_str {
 				fields[count] = Field { name: "Default Permissions", value: perm_str };
@@ -955,6 +970,7 @@ fn review_modify_permissions(
 		return show_blind_signing(ctx, "Modify Perms", op_ctx);
 	}
 
+	let signer_str = get_signer_address_str();
 	let principal_str = unsafe { format_address_to_str(principal, &mut ADDR_BUF_1) };
 
 	let action_str = match perms.method {
@@ -987,13 +1003,14 @@ fn review_modify_permissions(
 	});
 
 	let mut fields = [
+		Field { name: "Account", value: signer_str },
 		Field { name: "Principal", value: principal_str },
 		Field { name: "Action", value: action_str },
 		Field { name: "Permissions", value: perm_str },
 		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 	];
-	let mut count = 3;
+	let mut count = 4;
 
 	if let Some(ext_str) = ext_perm_str {
 		fields[count] = Field { name: "External Perms", value: ext_str };
@@ -1036,6 +1053,7 @@ fn review_create_identifier(
 
 	let title = op_ctx.map_or(type_name, |c| c.format_title(type_name));
 
+	let signer_str = get_signer_address_str();
 	let id_str = unsafe { format_address_to_str(id, &mut ADDR_BUF_1) };
 
 	match &create.create_arguments {
@@ -1069,26 +1087,27 @@ fn review_create_identifier(
 				}
 
 				if signer_idx < 3 {
-					let signer_str = unsafe {
+					let ms_signer_str = unsafe {
 						match signer_idx {
 							0 => format_address_to_str(signer_key, &mut SIGNER_BUF_1),
 							1 => format_address_to_str(signer_key, &mut SIGNER_BUF_2),
 							_ => format_address_to_str(signer_key, &mut ADDR_BUF_2),
 						}
 					};
-					signer_strs[signer_idx] = signer_str;
+					signer_strs[signer_idx] = ms_signer_str;
 					signer_idx += 1;
 				}
 			}
 
 			let mut fields = [
+				Field { name: "Account", value: signer_str },
 				Field { name: "Identifier", value: id_str },
 				Field { name: "Quorum", value: quorum_str },
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 				Field { name: "", value: "" },
 			];
-			let mut count = 2;
+			let mut count = 3;
 
 			if signer_count >= 1 {
 				fields[count] = Field { name: "Signer 1", value: signer_strs[0] };
@@ -1128,6 +1147,7 @@ fn review_create_identifier(
 			let approved = NbglReview::new()
 				.titles("Review", title, "Confirm transaction?")
 				.show(&[
+					Field { name: "Account", value: signer_str },
 					Field { name: "Identifier", value: id_str },
 					Field { name: "Sell Token", value: sell_token_str },
 					Field { name: "Sell Rate", value: sell_rate_str },
@@ -1141,7 +1161,11 @@ fn review_create_identifier(
 		None => {
 			let approved = NbglReview::new()
 				.titles("Review", title, "Confirm transaction?")
-				.show(&[Field { name: "Identifier", value: id_str }, Field { name: "Type", value: "Token/Account" }]);
+				.show(&[
+					Field { name: "Account", value: signer_str },
+					Field { name: "Identifier", value: id_str },
+					Field { name: "Type", value: "Token/Account" },
+				]);
 
 			Ok(approved)
 		}
@@ -1158,6 +1182,8 @@ fn review_token_supply(supply: &TokenAdminSupplyOp, ctx: &SignBlockContext, op_c
 		&[]
 	};
 
+	let signer_str = get_signer_address_str();
+
 	// Format amount with token symbol if available
 	let amount_str = unsafe { format_token_amount_to_str(amount, token_address, &mut AMOUNT_BUF_1) };
 
@@ -1169,7 +1195,11 @@ fn review_token_supply(supply: &TokenAdminSupplyOp, ctx: &SignBlockContext, op_c
 	let title = op_ctx.map_or("Token Supply", |c| c.format_title("Token Supply"));
 	let approved = NbglReview::new()
 		.titles("Review", title, "Confirm transaction?")
-		.show(&[Field { name: "Action", value: action_str }, Field { name: "Amount", value: amount_str }]);
+		.show(&[
+			Field { name: "Account", value: signer_str },
+			Field { name: "Action", value: action_str },
+			Field { name: "Amount", value: amount_str },
+		]);
 
 	Ok(approved)
 }
@@ -1186,6 +1216,7 @@ fn review_token_balance(
 		return show_blind_signing(ctx, "Token Balance", op_ctx);
 	}
 
+	let signer_str = get_signer_address_str();
 	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
 
 	// Check if token is in cache (to decide if we need separate Token field)
@@ -1216,11 +1247,12 @@ fn review_token_balance(
 	};
 
 	let mut fields = [
+		Field { name: "Account", value: signer_str },
 		Field { name: "", value: "" },
 		Field { name: "Action", value: action_str },
 		Field { name: "Amount", value: amount_str },
 	];
-	let mut count = 0;
+	let mut count = 1;
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
@@ -1261,6 +1293,7 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 		return show_blind_signing(ctx, "Match Swap", op_ctx);
 	}
 
+	let signer_str = get_signer_address_str();
 	let swap_str = unsafe { format_address_to_str(swap_id, &mut ADDR_BUF_1) };
 	let other_str = unsafe { format_address_to_str(other_id, &mut ADDR_BUF_2) };
 
@@ -1271,6 +1304,7 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 	let buy_amount_str = unsafe { format_token_amount_to_str(swap.buy.value.as_bytes(), buy_token, &mut AMOUNT_BUF_2) };
 
 	let mut fields = [
+		Field { name: "Account", value: signer_str },
 		Field { name: "Swap", value: swap_str },
 		Field { name: "Match With", value: other_str },
 		Field { name: "Sell", value: sell_amount_str },
@@ -1279,7 +1313,7 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 	];
-	let mut count = 4;
+	let mut count = 5;
 
 	if let NullOr::Value(fee) = &swap.fee {
 		// Determine which token to use for fee decimals (if any)
@@ -1345,6 +1379,7 @@ fn review_cancel_swap(
 		return show_blind_signing(ctx, "Cancel Swap", op_ctx);
 	}
 
+	let signer_str = get_signer_address_str();
 	let swap_str = unsafe { format_address_to_str(swap_id, &mut ADDR_BUF_1) };
 	let return_str = unsafe { format_token_amount_to_str(cancel.sell.value.as_bytes(), token, &mut AMOUNT_BUF_1) };
 
@@ -1370,13 +1405,14 @@ fn review_cancel_swap(
 	};
 
 	let mut fields = [
+		Field { name: "Account", value: signer_str },
 		Field { name: "Swap", value: swap_str },
 		Field { name: "Return", value: return_str },
 		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 		Field { name: "", value: "" },
 	];
-	let mut count = 2;
+	let mut count = 3;
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
@@ -1610,6 +1646,7 @@ fn format_token_amount_to_str<'a>(amount_bytes: &[u8], token_address: &[u8], buf
 
 fn show_blind_signing(ctx: &SignBlockContext, op_name: &str, op_ctx: Option<&OpContext>) -> Result<bool, Reply> {
 	static mut SIZE_BUF: [u8; 16] = [0u8; 16];
+	let signer_str = get_signer_address_str();
 	let size_str = unsafe {
 		let len = format_bytes(ctx.bytes_received, &mut SIZE_BUF);
 		core::str::from_utf8_unchecked(&SIZE_BUF[..len])
@@ -1619,7 +1656,10 @@ fn show_blind_signing(ctx: &SignBlockContext, op_name: &str, op_ctx: Option<&OpC
 	let approved = NbglReview::new()
 		.blind()
 		.titles("Review", title, "Confirm signing?")
-		.show(&[Field { name: "Block size", value: size_str }]);
+		.show(&[
+			Field { name: "Account", value: signer_str },
+			Field { name: "Block size", value: size_str },
+		]);
 
 	Ok(approved)
 }

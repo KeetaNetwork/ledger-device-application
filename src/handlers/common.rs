@@ -1,8 +1,76 @@
 //! Shared utilities for signing handlers
 
-use crate::crypto::{Algorithm, MAX_DER_SIG_LEN};
+use crate::crypto::{
+	compress_pubkey, derive_keeta_seed, derive_private_key, generate_address, Algorithm,
+	MAX_ADDRESS_LEN, MAX_DER_SIG_LEN,
+};
 use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1};
 use ledger_device_sdk::io::{Reply, StatusWords};
+
+/// Static buffer for signer address string
+static mut SIGNER_ADDR_BUF: [u8; MAX_ADDRESS_LEN] = [0; MAX_ADDRESS_LEN];
+/// Length of the signer address in the buffer
+static mut SIGNER_ADDR_LEN: usize = 0;
+
+/// Derive public key and address from index and algorithm.
+/// Returns (pubkey_bytes, pubkey_len, address_len).
+/// The address is written to the provided address_buf.
+pub fn derive_pubkey_and_address(
+	index: u32,
+	algorithm: Algorithm,
+	address_buf: &mut [u8; MAX_ADDRESS_LEN],
+) -> Result<([u8; 33], usize, usize), Reply> {
+	// Derive Keeta seed from Ledger master seed
+	let seed = derive_keeta_seed()?;
+
+	// Derive private key using HKDF
+	let private_key =
+		derive_private_key(&seed, index, algorithm).map_err(|_| StatusWords::Unknown)?;
+
+	// Get public key based on algorithm
+	let mut pubkey_bytes = [0u8; 33];
+	let pubkey_len = match algorithm {
+		Algorithm::Secp256k1 => {
+			let secret = Secp256k1::from(&private_key);
+			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
+			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
+			33
+		}
+		Algorithm::Ed25519 => {
+			let secret = Ed25519::from(&private_key);
+			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
+			pubkey_bytes[..32].copy_from_slice(&pubkey.pubkey[..32]);
+			32
+		}
+		Algorithm::Secp256r1 => {
+			let secret = Secp256r1::from(&private_key);
+			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
+			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
+			33
+		}
+	};
+
+	// Generate address
+	let address_len = generate_address(&pubkey_bytes[..pubkey_len], algorithm, address_buf);
+
+	Ok((pubkey_bytes, pubkey_len, address_len))
+}
+
+/// Derive the signer's address from index and algorithm, storing it in a static buffer.
+/// Must be called before any review screens are shown.
+pub fn derive_signer_address(index: u32, algorithm: Algorithm) -> Result<(), Reply> {
+	unsafe {
+		let (_, _, address_len) = derive_pubkey_and_address(index, algorithm, &mut SIGNER_ADDR_BUF)?;
+		SIGNER_ADDR_LEN = address_len;
+	}
+	Ok(())
+}
+
+/// Get the signer address as a string reference.
+/// Must be called after derive_signer_address().
+pub fn get_signer_address_str() -> &'static str {
+	unsafe { core::str::from_utf8_unchecked(&SIGNER_ADDR_BUF[..SIGNER_ADDR_LEN]) }
+}
 
 /// Signing phase from P1
 #[derive(Debug, Clone, Copy, PartialEq)]
