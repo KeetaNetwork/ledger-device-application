@@ -70,11 +70,11 @@ use ledger_device_sdk::ecc::{Secp256k1, SeedDerive};
 #[cfg(feature = "device")]
 use ledger_device_sdk::io::StatusWords;
 
-/// BIP32 path: m/44'/12345'/0'/0'/0'
+/// BIP32 path: m/44'/8887'/0'/0'/0'
 #[cfg(feature = "device")]
 pub const KEETA_SEED_PATH: [u32; 5] = [
 	0x8000002C, // 44'
-	0x80003039, // 12345'
+	0x800022B7, // 8887'
 	0x80000000, // 0'
 	0x80000000, // 0'
 	0x80000000, // 0'

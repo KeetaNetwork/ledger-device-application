@@ -9,7 +9,7 @@ description = "Keeta Network application for Ledger hardware wallets"
 [package.metadata.ledger]
 curve = ["secp256k1", "ed25519", "secp256r1"]
 flags = "0"
-path = ["44'/12345'"]
+path = ["44'/8887'"]
 name = "Keeta"
 
 [package.metadata.ledger.nanosplus]
