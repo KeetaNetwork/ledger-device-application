@@ -2,7 +2,7 @@ name: CodeQL Security Analysis
 
 on:
   push:
-    branches: [basic-app]
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -30,10 +30,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Build for CodeQL analysis
-        run: |
-          # CodeQL needs a standard build, not embedded target
-          # We'll analyze the code structure without full embedded build
-          cargo check 2>/dev/null || echo "Check completed with warnings (expected for no_std)"
+        run: cargo check 2>/dev/null || true
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
@@ -55,7 +52,7 @@ jobs:
 
       - name: Run security audit
         run: cargo audit
-        continue-on-error: true  # Don't fail on advisories, just report
+        continue-on-error: true
 
   dependency-review:
     name: Dependency Review

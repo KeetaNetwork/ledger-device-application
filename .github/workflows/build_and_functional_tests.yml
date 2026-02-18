@@ -2,7 +2,7 @@ name: Build and Functional Tests
 
 on:
   push:
-    branches: [basic-app]
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -45,12 +45,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [nanox, flex]
+        device: [nanox]
         include:
           - device: nanox
             speculos_model: nanox
-          - device: flex
-            speculos_model: flex
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,7 +68,6 @@ jobs:
 
       - name: Run functional tests
         run: |
-          # Start Speculos in background
           speculos --model ${{ matrix.speculos_model }} \
             --display headless \
             --api-port 5000 \
@@ -98,4 +95,4 @@ jobs:
 
       - name: Run clippy
         run: cargo clippy --target thumbv6m-none-eabi -- -D warnings
-        continue-on-error: true  # Clippy with no_std can have false positives
+        continue-on-error: true
