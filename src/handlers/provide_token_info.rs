@@ -2,7 +2,23 @@
 //!
 //! Caches token metadata (symbol, decimals) after verifying secp256k1 signature.
 //! Used during transaction display to show symbols instead of full addresses.
+//!
+//! Wire format (DER):
+//! ```asn1
+//! SignedTokenInfo ::= SEQUENCE {
+//!     data         TokenData,
+//!     signature    OCTET STRING
+//! }
+//! TokenData ::= SEQUENCE {
+//!     symbol       UTF8String,
+//!     address      OCTET STRING,
+//!     decimals     INTEGER,
+//!     chainId      INTEGER
+//! }
+//! ```
+//! The signature covers the DER encoding of TokenData.
 
+use der::{Decode, Reader, SliceReader, Tag};
 use ledger_device_sdk::ecc::{CurvesId, ECPublicKey};
 use ledger_device_sdk::hash::{sha3::Sha3_256, HashInit};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
@@ -113,58 +129,96 @@ fn get_token_cache_mut() -> &'static mut TokenCache {
 pub fn handler_provide_token_info(comm: &mut Comm) -> Result<(), Reply> {
 	let data = comm.get_data().map_err(|_| StatusWords::BadLen)?;
 
-	if data.len() < 48 {
+	let (symbol, token_address, decimals, signed_payload, signature) =
+		parse_token_info(data)?;
+
+	if symbol.is_empty() || symbol.len() > MAX_SYMBOL_LEN {
 		return Err(StatusWords::BadLen.into());
 	}
 
-	let symbol_len = data[0] as usize;
-	if symbol_len == 0 || symbol_len > MAX_SYMBOL_LEN {
+	if token_address.len() != TOKEN_ADDRESS_LEN {
 		return Err(StatusWords::BadLen.into());
 	}
 
-	let mut pos = 1;
-	if pos + symbol_len > data.len() {
-		return Err(StatusWords::BadLen.into());
-	}
-	let symbol = &data[pos..pos + symbol_len];
-	pos += symbol_len;
+	let mut addr = [0u8; TOKEN_ADDRESS_LEN];
+	addr.copy_from_slice(token_address);
 
-	if pos + TOKEN_ADDRESS_LEN > data.len() {
-		return Err(StatusWords::BadLen.into());
-	}
-	let token_address: [u8; TOKEN_ADDRESS_LEN] =
-		data[pos..pos + TOKEN_ADDRESS_LEN].try_into().unwrap();
-	pos += TOKEN_ADDRESS_LEN;
-
-	if pos + 1 > data.len() {
-		return Err(StatusWords::BadLen.into());
-	}
-	let decimals = data[pos];
-	pos += 1;
-
-	if pos + 4 > data.len() {
-		return Err(StatusWords::BadLen.into());
-	}
-	let chain_id = u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
-	pos += 4;
-
-	let signature = &data[pos..];
-
-	verify_signature(symbol, &token_address, decimals, chain_id, signature)?;
+	verify_signature(signed_payload, signature)?;
 
 	let cache = get_token_cache_mut();
-	cache.insert(symbol, &token_address, decimals);
+	cache.insert(symbol, &addr, decimals);
 
 	Ok(())
 }
 
-fn verify_signature(
-	symbol: &[u8],
-	token_address: &[u8; 33],
-	decimals: u8,
-	chain_id: u32,
-	signature: &[u8],
-) -> Result<(), Reply> {
+/// Parse DER-encoded SignedTokenInfo.
+/// Returns (symbol, address, decimals, token_data_bytes, signature).
+fn parse_token_info(data: &[u8]) -> Result<(&[u8], &[u8], u8, &[u8], &[u8]), Reply> {
+	let mut reader = SliceReader::new(data).map_err(|_| StatusWords::BadLen)?;
+
+	// Outer SEQUENCE (SignedTokenInfo)
+	let outer = der::Header::decode(&mut reader).map_err(|_| StatusWords::BadLen)?;
+	if outer.tag != Tag::Sequence {
+		return Err(StatusWords::BadLen.into());
+	}
+
+	// TokenData: SEQUENCE - capture raw bytes (header + content) for signature verification
+	let data_start = u32::from(reader.position()) as usize;
+	let data_header = der::Header::decode(&mut reader).map_err(|_| StatusWords::BadLen)?;
+	if data_header.tag != Tag::Sequence {
+		return Err(StatusWords::BadLen.into());
+	}
+	let _data_content = reader.read_slice(data_header.length).map_err(|_| StatusWords::BadLen)?;
+	let data_end = u32::from(reader.position()) as usize;
+	let token_data_bytes = &data[data_start..data_end];
+
+	// signature: OCTET STRING
+	let sig_header = der::Header::decode(&mut reader).map_err(|_| StatusWords::BadLen)?;
+	if sig_header.tag != Tag::OctetString {
+		return Err(StatusWords::BadLen.into());
+	}
+	let signature = reader.read_slice(sig_header.length).map_err(|_| StatusWords::BadLen)?;
+
+	// Parse the inner TokenData fields
+	let mut inner = SliceReader::new(token_data_bytes).map_err(|_| StatusWords::BadLen)?;
+	let inner_header = der::Header::decode(&mut inner).map_err(|_| StatusWords::BadLen)?;
+	if inner_header.tag != Tag::Sequence {
+		return Err(StatusWords::BadLen.into());
+	}
+
+	// symbol: UTF8String
+	let sym_header = der::Header::decode(&mut inner).map_err(|_| StatusWords::BadLen)?;
+	if sym_header.tag != Tag::Utf8String {
+		return Err(StatusWords::BadLen.into());
+	}
+	let symbol = inner.read_slice(sym_header.length).map_err(|_| StatusWords::BadLen)?;
+
+	// address: OCTET STRING
+	let addr_header = der::Header::decode(&mut inner).map_err(|_| StatusWords::BadLen)?;
+	if addr_header.tag != Tag::OctetString {
+		return Err(StatusWords::BadLen.into());
+	}
+	let token_address = inner.read_slice(addr_header.length).map_err(|_| StatusWords::BadLen)?;
+
+	// decimals: INTEGER
+	let dec_header = der::Header::decode(&mut inner).map_err(|_| StatusWords::BadLen)?;
+	if dec_header.tag != Tag::Integer {
+		return Err(StatusWords::BadLen.into());
+	}
+	let dec_bytes = inner.read_slice(dec_header.length).map_err(|_| StatusWords::BadLen)?;
+	let decimals = *dec_bytes.last().ok_or(Reply::from(StatusWords::BadLen))?;
+
+	// chainId: INTEGER (read to validate, not used directly)
+	let chain_header = der::Header::decode(&mut inner).map_err(|_| StatusWords::BadLen)?;
+	if chain_header.tag != Tag::Integer {
+		return Err(StatusWords::BadLen.into());
+	}
+	let _chain_bytes = inner.read_slice(chain_header.length).map_err(|_| StatusWords::BadLen)?;
+
+	Ok((symbol, token_address, decimals, token_data_bytes, signature))
+}
+
+fn verify_signature(signed_payload: &[u8], signature: &[u8]) -> Result<(), Reply> {
 	if signature.len() < 8 || signature.len() > 72 {
 		return Err(StatusWords::Unknown.into());
 	}
@@ -173,25 +227,8 @@ fn verify_signature(
 		return Err(StatusWords::Unknown.into());
 	}
 
-	let mut message = [0u8; MAX_SYMBOL_LEN + 33 + 1 + 4];
-	let mut pos = 0;
-
-	message[pos..pos + symbol.len()].copy_from_slice(symbol);
-	pos += symbol.len();
-
-	message[pos..pos + 33].copy_from_slice(token_address);
-	pos += 33;
-
-	message[pos] = decimals;
-	pos += 1;
-
-	message[pos..pos + 4].copy_from_slice(&chain_id.to_be_bytes());
-	pos += 4;
-
-	let message_slice = &message[..pos];
-
 	let mut hasher = Sha3_256::new();
-	let _ = hasher.update(message_slice);
+	let _ = hasher.update(signed_payload);
 	let mut hash: [u8; 32] = [0u8; 32];
 	let _ = hasher.finalize(&mut hash);
 
