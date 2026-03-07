@@ -24,6 +24,7 @@ pub mod settings;
 
 #[cfg(feature = "device")]
 mod device {
+	use super::handlers::decrypt_message::handler_decrypt_message;
 	use super::handlers::get_public_key::handler_get_public_key;
 	use super::handlers::get_version::handler_get_version;
 	use super::handlers::provide_token_info::handler_provide_token_info;
@@ -47,6 +48,7 @@ mod device {
 		SignBlock = 0x02,
 		SignMessage = 0x03,
 		ProvideToken = 0x04,
+		DecryptMessage = 0x05,
 	}
 
 	impl TryFrom<ApduHeader> for Ins {
@@ -59,6 +61,7 @@ mod device {
 				0x02 => Ok(Ins::SignBlock),
 				0x03 => Ok(Ins::SignMessage),
 				0x04 => Ok(Ins::ProvideToken),
+				0x05 => Ok(Ins::DecryptMessage),
 				_ => Err(StatusWords::BadIns),
 			}
 		}
@@ -119,6 +122,7 @@ mod device {
 			Ins::SignBlock => handler_sign_block(comm),
 			Ins::SignMessage => handler_sign_message(comm),
 			Ins::ProvideToken => handler_provide_token_info(comm),
+			Ins::DecryptMessage => handler_decrypt_message(comm),
 		}
 	}
 }
