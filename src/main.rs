@@ -8,6 +8,7 @@
 #![cfg_attr(feature = "device", no_std)]
 #![cfg_attr(feature = "device", no_main)]
 
+mod constants;
 mod crypto;
 pub use crypto::Algorithm;
 
