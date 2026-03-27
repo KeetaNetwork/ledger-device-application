@@ -264,7 +264,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 		StatusWords::Unknown
 	})?;
 
-	let (signature, sig_len) = sign_hash(&hash, &private_key, algorithm).map_err(|e| {
+	let (signature, sig_len) = sign_hash(&hash, private_key.as_ref(), algorithm).map_err(|e| {
 		cleanup();
 		e
 	})?;

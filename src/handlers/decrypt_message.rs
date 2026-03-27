@@ -153,7 +153,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 
 	let ctx = get_ctx();
 	let result = ecies_decrypt(
-		&private_key,
+		private_key.as_ref(),
 		&ctx.buffer[..total_len],
 		&mut plaintext,
 	);

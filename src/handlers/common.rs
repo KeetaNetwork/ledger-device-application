@@ -31,19 +31,19 @@ pub fn derive_pubkey_and_address(
 	let mut pubkey_bytes = [0u8; 33];
 	let pubkey_len = match algorithm {
 		Algorithm::Secp256k1 => {
-			let secret = Secp256k1::from(&private_key);
+			let secret = Secp256k1::from(private_key.as_ref());
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
 			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
 			33
 		}
 		Algorithm::Ed25519 => {
-			let secret = Ed25519::from(&private_key);
+			let secret = Ed25519::from(private_key.as_ref());
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
 			pubkey_bytes[..32].copy_from_slice(&pubkey.pubkey[..32]);
 			32
 		}
 		Algorithm::Secp256r1 => {
-			let secret = Secp256r1::from(&private_key);
+			let secret = Secp256r1::from(private_key.as_ref());
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
 			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
 			33
@@ -104,20 +104,20 @@ pub fn sign_hash(
 
 	match algorithm {
 		Algorithm::Secp256k1 => {
-			let secret = Secp256k1::from(private_key);
+			let secret = Secp256k1::from(private_key as &[u8; 32]);
 			let (sig, len, _parity) = secret.sign(hash).map_err(|_| StatusWords::Unknown)?;
 			let len = len as usize;
 			sig_buf[..len].copy_from_slice(&sig[..len]);
 			Ok((sig_buf, len))
 		}
 		Algorithm::Ed25519 => {
-			let secret = Ed25519::from(private_key);
+			let secret = Ed25519::from(private_key as &[u8; 32]);
 			let (sig, _parity) = secret.sign(hash).map_err(|_| StatusWords::Unknown)?;
 			sig_buf[..64].copy_from_slice(&sig);
 			Ok((sig_buf, 64))
 		}
 		Algorithm::Secp256r1 => {
-			let secret = Secp256r1::from(private_key);
+			let secret = Secp256r1::from(private_key as &[u8; 32]);
 			let (sig, len, _parity) = secret.sign(hash).map_err(|_| StatusWords::Unknown)?;
 			let len = len as usize;
 			sig_buf[..len].copy_from_slice(&sig[..len]);

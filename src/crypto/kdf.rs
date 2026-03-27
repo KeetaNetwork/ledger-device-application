@@ -1,6 +1,7 @@
 //! Key derivation: HKDF-SHA3-256 for Secp256k1/r1, SHA3-256 hash for Ed25519.
 
 use super::params::{Algorithm, SECP256K1_ORDER, SECP256R1_ORDER};
+use zeroize::Zeroizing;
 
 #[cfg(feature = "device")]
 pub mod sha3_impl {
@@ -90,10 +91,10 @@ pub enum KdfError {
 
 /// SHA3-256(BIP32 derived pubkey) -> 32-byte seed.
 #[cfg(feature = "device")]
-pub fn derive_keeta_seed() -> Result<[u8; 32], StatusWords> {
+pub fn derive_keeta_seed() -> Result<Zeroizing<[u8; 32]>, StatusWords> {
 	let key = Secp256k1::derive_from_path(&KEETA_SEED_PATH);
 	let pubkey = key.public_key().map_err(|_| StatusWords::Unknown)?;
-	Ok(Sha3Hasher::hash(&pubkey.pubkey))
+	Ok(Zeroizing::new(Sha3Hasher::hash(&pubkey.pubkey)))
 }
 
 #[cfg(feature = "device")]
@@ -182,17 +183,17 @@ fn apply_ed25519_clamping(key: &mut [u8; 32]) {
 	key[31] |= 64;
 }
 
-pub fn derive_private_key(seed: &[u8; 32], index: u32, algorithm: Algorithm) -> Result<[u8; 32], KdfError> {
+pub fn derive_private_key(seed: &[u8; 32], index: u32, algorithm: Algorithm) -> Result<Zeroizing<[u8; 32]>, KdfError> {
 	let combined = combine_seed_and_index(seed, index);
 
 	match algorithm {
 		Algorithm::Ed25519 => {
-			let mut key_bytes = Sha3Hasher::hash(&combined);
+			let mut key_bytes = Zeroizing::new(Sha3Hasher::hash(&combined));
 			apply_ed25519_clamping(&mut key_bytes);
 			Ok(key_bytes)
 		}
 		Algorithm::Secp256k1 | Algorithm::Secp256r1 => {
-			let mut key_bytes = [0u8; 32];
+			let mut key_bytes = Zeroizing::new([0u8; 32]);
 			hkdf_sha3_expand_only(&combined, &[], &mut key_bytes);
 
 			if is_valid_key(&key_bytes, algorithm) {
@@ -298,15 +299,15 @@ mod tests {
 		let seed = [0x42u8; 32];
 		let key1 = derive_private_key(&seed, 0, Algorithm::Secp256k1).unwrap();
 		let key2 = derive_private_key(&seed, 0, Algorithm::Secp256k1).unwrap();
-		assert_eq!(key1, key2);
-		assert_ne!(key1, derive_private_key(&seed, 1, Algorithm::Secp256k1).unwrap());
+		assert_eq!(*key1, *key2);
+		assert_ne!(*key1, *derive_private_key(&seed, 1, Algorithm::Secp256k1).unwrap());
 	}
 
 	#[test]
 	fn test_derive_private_key_different_seeds() {
 		let key1 = derive_private_key(&[0x01u8; 32], 0, Algorithm::Secp256k1).unwrap();
 		let key2 = derive_private_key(&[0x02u8; 32], 0, Algorithm::Secp256k1).unwrap();
-		assert_ne!(key1, key2);
+		assert_ne!(*key1, *key2);
 	}
 
 	#[test]
@@ -319,8 +320,8 @@ mod tests {
 		assert!(is_nonzero(&k1));
 		assert!(is_nonzero(&ed));
 		assert!(is_nonzero(&r1));
-		assert_eq!(k1, r1); // Same HKDF output
-		assert_ne!(ed, k1); // Ed25519 uses hash, not HKDF
+		assert_eq!(*k1, *r1); // Same HKDF output
+		assert_ne!(*ed, *k1); // Ed25519 uses hash, not HKDF
 
 		// Ed25519 clamped
 		assert_eq!(ed[0] & 0x07, 0);
@@ -432,7 +433,7 @@ mod tests {
 		let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256
 			.expand_only_array(&combine_seed_and_index(&seed, 0), &[])
 			.unwrap();
-		assert_eq!(our_key, node_key);
+		assert_eq!(*our_key, node_key);
 	}
 
 	#[test]
@@ -444,7 +445,7 @@ mod tests {
 			let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256
 				.expand_only_array(&combine_seed_and_index(&seed, index), &[])
 				.unwrap();
-			assert_eq!(our_key, node_key);
+			assert_eq!(*our_key, node_key);
 		}
 	}
 
@@ -456,7 +457,7 @@ mod tests {
 		let node_key: [u8; 32] = KdfAlgorithm::HkdfSha3_256
 			.expand_only_array(&combine_seed_and_index(&seed, 42), &[])
 			.unwrap();
-		assert_eq!(our_key, node_key);
+		assert_eq!(*our_key, node_key);
 	}
 
 	#[test]
@@ -468,7 +469,7 @@ mod tests {
 		node_key[0] &= 248;
 		node_key[31] &= 127;
 		node_key[31] |= 64;
-		assert_eq!(our_key, node_key);
+		assert_eq!(*our_key, node_key);
 	}
 
 	#[test]
@@ -481,7 +482,7 @@ mod tests {
 			node_key[0] &= 248;
 			node_key[31] &= 127;
 			node_key[31] |= 64;
-			assert_eq!(our_key, node_key);
+			assert_eq!(*our_key, node_key);
 		}
 	}
 
@@ -500,13 +501,13 @@ mod tests {
 				let node_k1: [u8; 32] = KdfAlgorithm::HkdfSha3_256
 					.expand_only_array(&combined, &[])
 					.unwrap();
-				assert_eq!(derive_private_key(seed, index, Algorithm::Secp256k1).unwrap(), node_k1);
-				assert_eq!(derive_private_key(seed, index, Algorithm::Secp256r1).unwrap(), node_k1);
+				assert_eq!(*derive_private_key(seed, index, Algorithm::Secp256k1).unwrap(), node_k1);
+				assert_eq!(*derive_private_key(seed, index, Algorithm::Secp256r1).unwrap(), node_k1);
 				let mut node_ed: [u8; 32] = hash_array(&combined, None).unwrap();
 				node_ed[0] &= 248;
 				node_ed[31] &= 127;
 				node_ed[31] |= 64;
-				assert_eq!(derive_private_key(seed, index, Algorithm::Ed25519).unwrap(), node_ed);
+				assert_eq!(*derive_private_key(seed, index, Algorithm::Ed25519).unwrap(), node_ed);
 			}
 		}
 	}
