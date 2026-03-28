@@ -10,10 +10,10 @@ use crate::crypto::{
 	der_to_raw_signature, derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, Sha3Hasher,
 	MAX_ADDRESS_LEN,
 };
-use der::{Decode, Header, Reader, SliceReader, Tag};
+use der::{Decode, Header, Reader, SliceReader};
 use keetanetwork_block::{
 	AdjustMethod, AdjustMethodRelative, CancelSwapOp, CreateIdentifierArgs, CreateIdentifierOp, ManageCertificateOp,
-	MatchSwapOp, ModifyPermissionsOp, NullOr, Operation, Permission, ReceiveOp, SendOp, SetInfoOp, SetRepOp,
+	MatchSwapOp, ModifyPermissionsOp, NullOr, Operation, ReceiveOp, SendOp, SetInfoOp, SetRepOp,
 	TokenAdminModifyBalanceOp, TokenAdminSupplyOp,
 };
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
@@ -264,7 +264,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 		StatusWords::Unknown
 	})?;
 
-	let (signature, sig_len) = sign_hash(&hash, private_key.as_ref(), algorithm).map_err(|e| {
+	let (signature, sig_len) = sign_hash(&hash, &*private_key, algorithm).map_err(|e| {
 		cleanup();
 		e
 	})?;
@@ -847,7 +847,7 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 		if len == 0 {
 			"None"
 		} else {
-			core::str::from_utf8_unchecked(&(*(&raw const PERM_BUF))[..len])
+			core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_BUF); &b[..len] })
 		}
 	});
 
@@ -857,7 +857,7 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 		} else {
 			unsafe {
 				let len = format_external_permissions(p.external, &mut *(&raw mut PERM_EXT_BUF));
-				Some(core::str::from_utf8_unchecked(&(*(&raw const PERM_EXT_BUF))[..len]))
+				Some(core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_EXT_BUF); &b[..len] }))
 			}
 		}
 	});
@@ -996,7 +996,7 @@ fn review_modify_permissions(
 			if len == 0 {
 				"None"
 			} else {
-				core::str::from_utf8_unchecked(&(*(&raw const PERM_BUF))[..len])
+				core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_BUF); &b[..len] })
 			}
 		},
 		None => "Clear",
@@ -1008,7 +1008,7 @@ fn review_modify_permissions(
 		} else {
 			unsafe {
 				let len = format_external_permissions(p.external, &mut *(&raw mut PERM_EXT_BUF));
-				Some(core::str::from_utf8_unchecked(&(*(&raw const PERM_EXT_BUF))[..len]))
+				Some(core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_EXT_BUF); &b[..len] }))
 			}
 		}
 	});
@@ -1072,12 +1072,13 @@ fn review_create_identifier(
 			let signer_count = m.signer_count().unwrap_or(0);
 
 			let quorum_str = unsafe {
+				let buf = &mut *(&raw mut AMOUNT_BUF_1);
 				let mut pos = 0;
-				pos += format_u128(m.quorum as u128, &mut *(&raw mut AMOUNT_BUF_1)[pos..]);
-				AMOUNT_BUF_1[pos..pos + 4].copy_from_slice(b" of ");
+				pos += format_u128(m.quorum as u128, &mut buf[pos..]);
+				buf[pos..pos + 4].copy_from_slice(b" of ");
 				pos += 4;
-				pos += format_u128(signer_count as u128, &mut *(&raw mut AMOUNT_BUF_1)[pos..]);
-				core::str::from_utf8_unchecked(&(*(&raw const AMOUNT_BUF_1))[..pos])
+				pos += format_u128(signer_count as u128, &mut buf[pos..]);
+				core::str::from_utf8_unchecked(&buf[..pos])
 			};
 
 			if signer_count > 3 {
@@ -1667,8 +1668,9 @@ fn show_blind_signing(ctx: &SignBlockContext, op_name: &str, op_ctx: Option<&OpC
 	static mut SIZE_BUF: [u8; 16] = [0u8; 16];
 	let signer_str = get_signer_address_str();
 	let size_str = unsafe {
-		let len = format_bytes(ctx.bytes_received, &mut *(&raw mut SIZE_BUF));
-		core::str::from_utf8_unchecked(&(*(&raw const SIZE_BUF))[..len])
+		let buf = &mut *(&raw mut SIZE_BUF);
+		let len = format_bytes(ctx.bytes_received, buf);
+		core::str::from_utf8_unchecked(&buf[..len])
 	};
 
 	let title = op_ctx.map_or(op_name, |c| c.format_title(op_name));

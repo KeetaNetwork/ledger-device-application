@@ -217,7 +217,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 	})?;
 
 	// Sign the hash
-	let (signature, sig_len) = sign_hash(&hash, private_key.as_ref(), algorithm).map_err(|e| {
+	let (signature, sig_len) = sign_hash(&hash, &*private_key, algorithm).map_err(|e| {
 		cleanup_and_fail();
 		e
 	})?;
@@ -250,8 +250,9 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 	static mut SIZE_BUF: [u8; 16] = [0u8; 16];
 	let signer_str = get_signer_address_str();
 	let size_str = unsafe {
-		let len = format_bytes(ctx.bytes_received, &mut *(&raw mut SIZE_BUF));
-		core::str::from_utf8_unchecked(&(*(&raw const SIZE_BUF))[..len])
+		let buf = &mut *(&raw mut SIZE_BUF);
+		let len = format_bytes(ctx.bytes_received, buf);
+		core::str::from_utf8_unchecked(&buf[..len])
 	};
 
 	// Try to display message content if short, complete, and valid UTF-8

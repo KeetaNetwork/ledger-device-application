@@ -31,19 +31,19 @@ pub fn derive_pubkey_and_address(
 	let mut pubkey_bytes = [0u8; 33];
 	let pubkey_len = match algorithm {
 		Algorithm::Secp256k1 => {
-			let secret = Secp256k1::from(private_key.as_ref());
+			let secret = Secp256k1::from(&*private_key);
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
 			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
 			33
 		}
 		Algorithm::Ed25519 => {
-			let secret = Ed25519::from(private_key.as_ref());
+			let secret = Ed25519::from(&*private_key);
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
 			pubkey_bytes[..32].copy_from_slice(&pubkey.pubkey[..32]);
 			32
 		}
 		Algorithm::Secp256r1 => {
-			let secret = Secp256r1::from(private_key.as_ref());
+			let secret = Secp256r1::from(&*private_key);
 			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
 			compress_pubkey(&pubkey.pubkey, &mut pubkey_bytes);
 			33
@@ -69,7 +69,11 @@ pub fn derive_signer_address(index: u32, algorithm: Algorithm) -> Result<(), Rep
 /// Get the signer address as a string reference.
 /// Must be called after derive_signer_address().
 pub fn get_signer_address_str() -> &'static str {
-	unsafe { core::str::from_utf8_unchecked(&(*(&raw const SIGNER_ADDR_BUF))[..*(&raw const SIGNER_ADDR_LEN)]) }
+	unsafe {
+		let buf: &[u8; MAX_ADDRESS_LEN] = &*(&raw const SIGNER_ADDR_BUF);
+		let len = *(&raw const SIGNER_ADDR_LEN);
+		core::str::from_utf8_unchecked(&buf[..len])
+	}
 }
 
 /// Signing phase from P1

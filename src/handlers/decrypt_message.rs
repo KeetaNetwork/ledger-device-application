@@ -148,12 +148,11 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 		StatusWords::Unknown
 	})?;
 
-	let plaintext_len = total_len - ECIES_OVERHEAD;
 	let mut plaintext = [0u8; MAX_ECIES_BUFFER];
 
 	let ctx = get_ctx();
 	let result = ecies_decrypt(
-		private_key.as_ref(),
+		&*private_key,
 		&ctx.buffer[..total_len],
 		&mut plaintext,
 	);
@@ -186,8 +185,9 @@ fn show_decrypt_confirmation(ctx: &DecryptMessageContext) -> Result<bool, Reply>
 	};
 
 	let size_str = unsafe {
-		let len = format_bytes(plaintext_len as u32, &mut *(&raw mut SIZE_BUF));
-		core::str::from_utf8_unchecked(&(*(&raw const SIZE_BUF))[..len])
+		let buf = &mut *(&raw mut SIZE_BUF);
+		let len = format_bytes(plaintext_len as u32, buf);
+		core::str::from_utf8_unchecked(&buf[..len])
 	};
 
 	let approved = NbglReview::new()

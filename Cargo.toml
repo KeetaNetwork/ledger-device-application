@@ -45,6 +45,12 @@ zeroize = { version = "1", default-features = false }
 hex-literal = "0.4"
 keetanetwork-crypto = { git = "https://github.com/KeetaNetwork/node-rs", branch = "feat/block", default-features = false, features = ["encryption"] }
 
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = [
+    'cfg(target_os, values("stax", "flex", "nanosplus", "nanox"))',
+]
+
 [profile.release]
 opt-level = "s"
 lto = false
