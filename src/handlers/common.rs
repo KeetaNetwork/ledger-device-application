@@ -60,8 +60,8 @@ pub fn derive_pubkey_and_address(
 /// Must be called before any review screens are shown.
 pub fn derive_signer_address(index: u32, algorithm: Algorithm) -> Result<(), Reply> {
 	unsafe {
-		let (_, _, address_len) = derive_pubkey_and_address(index, algorithm, &mut SIGNER_ADDR_BUF)?;
-		SIGNER_ADDR_LEN = address_len;
+		let (_, _, address_len) = derive_pubkey_and_address(index, algorithm, &mut *(&raw mut SIGNER_ADDR_BUF))?;
+		*(&raw mut SIGNER_ADDR_LEN) = address_len;
 	}
 	Ok(())
 }
@@ -69,7 +69,7 @@ pub fn derive_signer_address(index: u32, algorithm: Algorithm) -> Result<(), Rep
 /// Get the signer address as a string reference.
 /// Must be called after derive_signer_address().
 pub fn get_signer_address_str() -> &'static str {
-	unsafe { core::str::from_utf8_unchecked(&SIGNER_ADDR_BUF[..SIGNER_ADDR_LEN]) }
+	unsafe { core::str::from_utf8_unchecked(&(*(&raw const SIGNER_ADDR_BUF))[..*(&raw const SIGNER_ADDR_LEN)]) }
 }
 
 /// Signing phase from P1

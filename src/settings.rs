@@ -51,10 +51,10 @@ static mut SETTINGS: Settings = Settings;
 
 /// Get the global settings instance
 pub fn get_settings() -> &'static mut Settings {
-    unsafe { &mut SETTINGS }
+    unsafe { &mut *(&raw mut SETTINGS) }
 }
 
 /// Check if blind signing is enabled (convenience function)
 pub fn is_blind_signing_enabled() -> bool {
-    unsafe { SETTINGS.is_blind_signing_enabled() }
+    unsafe { (*(&raw const SETTINGS)).is_blind_signing_enabled() }
 }

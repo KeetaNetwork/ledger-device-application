@@ -40,11 +40,11 @@ static mut DECRYPT_CTX: core::mem::MaybeUninit<DecryptMessageContext> =
 fn get_ctx() -> &'static mut DecryptMessageContext {
 	unsafe {
 		static mut INITIALIZED: bool = false;
-		if !INITIALIZED {
-			DECRYPT_CTX.write(DecryptMessageContext::new());
-			INITIALIZED = true;
+		if !*(&raw const INITIALIZED) {
+			(*(&raw mut DECRYPT_CTX)).write(DecryptMessageContext::new());
+			*(&raw mut INITIALIZED) = true;
 		}
-		DECRYPT_CTX.assume_init_mut()
+		(*(&raw mut DECRYPT_CTX)).assume_init_mut()
 	}
 }
 
@@ -186,8 +186,8 @@ fn show_decrypt_confirmation(ctx: &DecryptMessageContext) -> Result<bool, Reply>
 	};
 
 	let size_str = unsafe {
-		let len = format_bytes(plaintext_len as u32, &mut SIZE_BUF);
-		core::str::from_utf8_unchecked(&SIZE_BUF[..len])
+		let len = format_bytes(plaintext_len as u32, &mut *(&raw mut SIZE_BUF));
+		core::str::from_utf8_unchecked(&(*(&raw const SIZE_BUF))[..len])
 	};
 
 	let approved = NbglReview::new()

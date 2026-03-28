@@ -133,16 +133,16 @@ fn get_ctx() -> &'static mut SignBlockContext {
 	unsafe {
 		// Initialize on first access
 		static mut INITIALIZED: bool = false;
-		if !INITIALIZED {
-			SIGN_CTX.write(SignBlockContext::new());
-			INITIALIZED = true;
+		if !*(&raw const INITIALIZED) {
+			(*(&raw mut SIGN_CTX)).write(SignBlockContext::new());
+			*(&raw mut INITIALIZED) = true;
 		}
-		SIGN_CTX.assume_init_mut()
+		(*(&raw mut SIGN_CTX)).assume_init_mut()
 	}
 }
 
 fn get_hasher() -> &'static mut Option<Sha3Hasher> {
-	unsafe { &mut BLOCK_HASHER }
+	unsafe { &mut *(&raw mut BLOCK_HASHER) }
 }
 
 pub fn handler_sign_block(comm: &mut Comm) -> Result<(), Reply> {
@@ -652,17 +652,18 @@ struct OpContext {
 impl OpContext {
 	fn format_title(&self, op_name: &str) -> &'static str {
 		unsafe {
+			let buf = &mut *(&raw mut OP_COUNT_BUF);
 			let mut pos = 0;
 			let name_bytes = op_name.as_bytes();
-			let name_len = name_bytes.len().min(OP_COUNT_BUF.len() - 10); // Reserve space for " #N"
-			OP_COUNT_BUF[..name_len].copy_from_slice(&name_bytes[..name_len]);
+			let name_len = name_bytes.len().min(buf.len() - 10); // Reserve space for " #N"
+			buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
 			pos += name_len;
-			OP_COUNT_BUF[pos] = b' ';
+			buf[pos] = b' ';
 			pos += 1;
-			OP_COUNT_BUF[pos] = b'#';
+			buf[pos] = b'#';
 			pos += 1;
-			pos += format_u128(self.current as u128, &mut OP_COUNT_BUF[pos..]);
-			core::str::from_utf8_unchecked(&OP_COUNT_BUF[..pos])
+			pos += format_u128(self.current as u128, &mut buf[pos..]);
+			core::str::from_utf8_unchecked(&buf[..pos])
 		}
 	}
 }
@@ -677,8 +678,8 @@ fn review_send(send: &SendOp, ctx: &SignBlockContext, op_ctx: Option<&OpContext>
 	}
 
 	let signer_str = get_signer_address_str();
-	let to_str = unsafe { format_address_to_str(to, &mut ADDR_BUF_1) };
-	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
+	let to_str = unsafe { format_address_to_str(to, &mut *(&raw mut ADDR_BUF_1)) };
+	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut *(&raw mut AMOUNT_BUF_1)) };
 
 	// Check if token is in cache (to decide if we need separate Token field)
 	// Handle both 33-byte and 34-byte token formats
@@ -712,7 +713,7 @@ fn review_send(send: &SendOp, ctx: &SignBlockContext, op_ctx: Option<&OpContext>
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
-		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_2) };
+		let token_str = unsafe { format_token_to_str(token, &mut *(&raw mut ADDR_BUF_2)) };
 		fields[count] = Field { name: "Token", value: token_str };
 		count += 1;
 	}
@@ -744,8 +745,8 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 	}
 
 	let signer_str = get_signer_address_str();
-	let from_str = unsafe { format_address_to_str(from, &mut ADDR_BUF_1) };
-	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
+	let from_str = unsafe { format_address_to_str(from, &mut *(&raw mut ADDR_BUF_1)) };
+	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut *(&raw mut AMOUNT_BUF_1)) };
 
 	// Check if token is in cache (to decide if we need separate Token field)
 	// Handle both 33-byte and 34-byte token formats
@@ -786,7 +787,7 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
-		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_2) };
+		let token_str = unsafe { format_token_to_str(token, &mut *(&raw mut ADDR_BUF_2)) };
 		fields[count] = Field { name: "Token", value: token_str };
 		count += 1;
 	}
@@ -799,7 +800,7 @@ fn review_receive(recv: &ReceiveOp, ctx: &SignBlockContext, op_ctx: Option<&OpCo
 		let fwd_bytes = fwd.as_bytes();
 		if fwd_bytes.len() <= MAX_PUBKEY_LEN {
 			static mut FWD_BUF: [u8; MAX_ADDRESS_LEN] = [0; MAX_ADDRESS_LEN];
-			let fwd_str = unsafe { format_address_to_str(fwd_bytes, &mut FWD_BUF) };
+			let fwd_str = unsafe { format_address_to_str(fwd_bytes, &mut *(&raw mut FWD_BUF)) };
 			fields[count] = Field { name: "Forward To", value: fwd_str };
 			count += 1;
 		}
@@ -817,7 +818,7 @@ fn review_set_rep(rep: &SetRepOp, op_ctx: Option<&OpContext>) -> Result<bool, Re
 	let to = rep.to.as_bytes();
 
 	let signer_str = get_signer_address_str();
-	let rep_str = unsafe { format_address_to_str(to, &mut ADDR_BUF_1) };
+	let rep_str = unsafe { format_address_to_str(to, &mut *(&raw mut ADDR_BUF_1)) };
 
 	let title = op_ctx.map_or("Set Rep", |c| c.format_title("Set Rep"));
 	let approved = NbglReview::new()
@@ -842,11 +843,11 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 	let metadata_raw = info.metadata.as_str();
 
 	let default_perm_str: Option<&str> = info.default_permission.as_ref().map(|p| unsafe {
-		let len = format_base_permissions(p.base, &mut PERM_BUF);
+		let len = format_base_permissions(p.base, &mut *(&raw mut PERM_BUF));
 		if len == 0 {
 			"None"
 		} else {
-			core::str::from_utf8_unchecked(&PERM_BUF[..len])
+			core::str::from_utf8_unchecked(&(*(&raw const PERM_BUF))[..len])
 		}
 	});
 
@@ -855,13 +856,13 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 			None
 		} else {
 			unsafe {
-				let len = format_external_permissions(p.external, &mut PERM_EXT_BUF);
-				Some(core::str::from_utf8_unchecked(&PERM_EXT_BUF[..len]))
+				let len = format_external_permissions(p.external, &mut *(&raw mut PERM_EXT_BUF));
+				Some(core::str::from_utf8_unchecked(&(*(&raw const PERM_EXT_BUF))[..len]))
 			}
 		}
 	});
 
-	let meta_result = unsafe { decode_metadata(metadata_raw, &mut META_DECODE_BUF) };
+	let meta_result = unsafe { decode_metadata(metadata_raw, &mut *(&raw mut META_DECODE_BUF)) };
 
 	match meta_result {
 		MetadataDisplay::Empty => {
@@ -981,7 +982,7 @@ fn review_modify_permissions(
 	}
 
 	let signer_str = get_signer_address_str();
-	let principal_str = unsafe { format_address_to_str(principal, &mut ADDR_BUF_1) };
+	let principal_str = unsafe { format_address_to_str(principal, &mut *(&raw mut ADDR_BUF_1)) };
 
 	let action_str = match perms.method {
 		AdjustMethod::Add => "Add",
@@ -991,11 +992,11 @@ fn review_modify_permissions(
 
 	let perm_str = match perms.permissions.value() {
 		Some(p) => unsafe {
-			let len = format_base_permissions(p.base, &mut PERM_BUF);
+			let len = format_base_permissions(p.base, &mut *(&raw mut PERM_BUF));
 			if len == 0 {
 				"None"
 			} else {
-				core::str::from_utf8_unchecked(&PERM_BUF[..len])
+				core::str::from_utf8_unchecked(&(*(&raw const PERM_BUF))[..len])
 			}
 		},
 		None => "Clear",
@@ -1006,8 +1007,8 @@ fn review_modify_permissions(
 			None
 		} else {
 			unsafe {
-				let len = format_external_permissions(p.external, &mut PERM_EXT_BUF);
-				Some(core::str::from_utf8_unchecked(&PERM_EXT_BUF[..len]))
+				let len = format_external_permissions(p.external, &mut *(&raw mut PERM_EXT_BUF));
+				Some(core::str::from_utf8_unchecked(&(*(&raw const PERM_EXT_BUF))[..len]))
 			}
 		}
 	});
@@ -1030,7 +1031,7 @@ fn review_modify_permissions(
 	if let Some(target) = &perms.target {
 		let target_bytes = target.as_bytes();
 		if target_bytes.len() <= MAX_PUBKEY_LEN {
-			let target_str = unsafe { format_address_to_str(target_bytes, &mut ADDR_BUF_2) };
+			let target_str = unsafe { format_address_to_str(target_bytes, &mut *(&raw mut ADDR_BUF_2)) };
 			fields[count] = Field { name: "Target", value: target_str };
 			count += 1;
 		}
@@ -1064,7 +1065,7 @@ fn review_create_identifier(
 	let title = op_ctx.map_or(type_name, |c| c.format_title(type_name));
 
 	let signer_str = get_signer_address_str();
-	let id_str = unsafe { format_address_to_str(id, &mut ADDR_BUF_1) };
+	let id_str = unsafe { format_address_to_str(id, &mut *(&raw mut ADDR_BUF_1)) };
 
 	match &create.create_arguments {
 		Some(CreateIdentifierArgs::Multisig(m)) => {
@@ -1072,11 +1073,11 @@ fn review_create_identifier(
 
 			let quorum_str = unsafe {
 				let mut pos = 0;
-				pos += format_u128(m.quorum as u128, &mut AMOUNT_BUF_1[pos..]);
+				pos += format_u128(m.quorum as u128, &mut *(&raw mut AMOUNT_BUF_1)[pos..]);
 				AMOUNT_BUF_1[pos..pos + 4].copy_from_slice(b" of ");
 				pos += 4;
-				pos += format_u128(signer_count as u128, &mut AMOUNT_BUF_1[pos..]);
-				core::str::from_utf8_unchecked(&AMOUNT_BUF_1[..pos])
+				pos += format_u128(signer_count as u128, &mut *(&raw mut AMOUNT_BUF_1)[pos..]);
+				core::str::from_utf8_unchecked(&(*(&raw const AMOUNT_BUF_1))[..pos])
 			};
 
 			if signer_count > 3 {
@@ -1099,9 +1100,9 @@ fn review_create_identifier(
 				if signer_idx < 3 {
 					let ms_signer_str = unsafe {
 						match signer_idx {
-							0 => format_address_to_str(signer_key, &mut SIGNER_BUF_1),
-							1 => format_address_to_str(signer_key, &mut SIGNER_BUF_2),
-							_ => format_address_to_str(signer_key, &mut ADDR_BUF_2),
+							0 => format_address_to_str(signer_key, &mut *(&raw mut SIGNER_BUF_1)),
+							1 => format_address_to_str(signer_key, &mut *(&raw mut SIGNER_BUF_2)),
+							_ => format_address_to_str(signer_key, &mut *(&raw mut ADDR_BUF_2)),
 						}
 					};
 					signer_strs[signer_idx] = ms_signer_str;
@@ -1147,12 +1148,12 @@ fn review_create_identifier(
 			}
 
 			// Format tokens with symbol lookup (fallback to full address if not cached)
-			let sell_token_str = unsafe { format_token_to_str(sell_token, &mut ADDR_BUF_2) };
-			let buy_token_str = unsafe { format_token_to_str(buy_token, &mut SIGNER_BUF_2) };
+			let sell_token_str = unsafe { format_token_to_str(sell_token, &mut *(&raw mut ADDR_BUF_2)) };
+			let buy_token_str = unsafe { format_token_to_str(buy_token, &mut *(&raw mut SIGNER_BUF_2)) };
 
-			let sell_rate_str = unsafe { format_amount_to_str(s.sell_token_rate.rate.as_bytes(), &mut AMOUNT_BUF_1) };
-			let buy_rate_str = unsafe { format_amount_to_str(s.buy_token_rate.rate.as_bytes(), &mut AMOUNT_BUF_2) };
-			let quantity_str = unsafe { format_amount_to_str(s.quantity.as_bytes(), &mut AMOUNT_BUF_3) };
+			let sell_rate_str = unsafe { format_amount_to_str(s.sell_token_rate.rate.as_bytes(), &mut *(&raw mut AMOUNT_BUF_1)) };
+			let buy_rate_str = unsafe { format_amount_to_str(s.buy_token_rate.rate.as_bytes(), &mut *(&raw mut AMOUNT_BUF_2)) };
+			let quantity_str = unsafe { format_amount_to_str(s.quantity.as_bytes(), &mut *(&raw mut AMOUNT_BUF_3)) };
 
 			let approved = NbglReview::new()
 				.titles("Review", title, "Confirm transaction?")
@@ -1195,7 +1196,7 @@ fn review_token_supply(supply: &TokenAdminSupplyOp, ctx: &SignBlockContext, op_c
 	let signer_str = get_signer_address_str();
 
 	// Format amount with token symbol if available
-	let amount_str = unsafe { format_token_amount_to_str(amount, token_address, &mut AMOUNT_BUF_1) };
+	let amount_str = unsafe { format_token_amount_to_str(amount, token_address, &mut *(&raw mut AMOUNT_BUF_1)) };
 
 	let action_str = match supply.method {
 		AdjustMethodRelative::Add => "Mint",
@@ -1227,7 +1228,7 @@ fn review_token_balance(
 	}
 
 	let signer_str = get_signer_address_str();
-	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut AMOUNT_BUF_1) };
+	let amount_str = unsafe { format_token_amount_to_str(amount, token, &mut *(&raw mut AMOUNT_BUF_1)) };
 
 	// Check if token is in cache (to decide if we need separate Token field)
 	// Handle both 33-byte and 34-byte token formats
@@ -1266,7 +1267,7 @@ fn review_token_balance(
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
-		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_1) };
+		let token_str = unsafe { format_token_to_str(token, &mut *(&raw mut ADDR_BUF_1)) };
 		fields[count] = Field { name: "Token", value: token_str };
 		count += 1;
 	}
@@ -1304,14 +1305,14 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 	}
 
 	let signer_str = get_signer_address_str();
-	let swap_str = unsafe { format_address_to_str(swap_id, &mut ADDR_BUF_1) };
-	let other_str = unsafe { format_address_to_str(other_id, &mut ADDR_BUF_2) };
+	let swap_str = unsafe { format_address_to_str(swap_id, &mut *(&raw mut ADDR_BUF_1)) };
+	let other_str = unsafe { format_address_to_str(other_id, &mut *(&raw mut ADDR_BUF_2)) };
 
 	// Format Sell and Buy amounts with token symbols (if cached)
 	let sell_token = swap.sell.token.as_bytes();
 	let buy_token = swap.buy.token.as_bytes();
-	let sell_amount_str = unsafe { format_token_amount_to_str(swap.sell.value.as_bytes(), sell_token, &mut AMOUNT_BUF_1) };
-	let buy_amount_str = unsafe { format_token_amount_to_str(swap.buy.value.as_bytes(), buy_token, &mut AMOUNT_BUF_2) };
+	let sell_amount_str = unsafe { format_token_amount_to_str(swap.sell.value.as_bytes(), sell_token, &mut *(&raw mut AMOUNT_BUF_1)) };
+	let buy_amount_str = unsafe { format_token_amount_to_str(swap.buy.value.as_bytes(), buy_token, &mut *(&raw mut AMOUNT_BUF_2)) };
 
 	let mut fields = [
 		Field { name: "Account", value: signer_str },
@@ -1333,7 +1334,7 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 			&[]  // No token specified, will use 0 decimals
 		};
 
-		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut AMOUNT_BUF_3) };
+		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut *(&raw mut AMOUNT_BUF_3)) };
 		fields[count] = Field { name: "Fee", value: fee_amount_str };
 		count += 1;
 
@@ -1354,7 +1355,7 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 
 				// Only show separate Fee Token field if NOT in cache
 				if !fee_token_in_cache {
-					let fee_token_str = unsafe { format_token_to_str(fee_token_bytes, &mut SIGNER_BUF_1) };
+					let fee_token_str = unsafe { format_token_to_str(fee_token_bytes, &mut *(&raw mut SIGNER_BUF_1)) };
 					fields[count] = Field { name: "Fee Token", value: fee_token_str };
 					count += 1;
 				}
@@ -1363,7 +1364,7 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 
 		let recipient_bytes = fee.recipient.as_bytes();
 		if recipient_bytes.len() <= MAX_PUBKEY_LEN {
-			let recipient_str = unsafe { format_address_to_str(recipient_bytes, &mut SIGNER_BUF_2) };
+			let recipient_str = unsafe { format_address_to_str(recipient_bytes, &mut *(&raw mut SIGNER_BUF_2)) };
 			fields[count] = Field { name: "Fee To", value: recipient_str };
 			count += 1;
 		}
@@ -1390,8 +1391,8 @@ fn review_cancel_swap(
 	}
 
 	let signer_str = get_signer_address_str();
-	let swap_str = unsafe { format_address_to_str(swap_id, &mut ADDR_BUF_1) };
-	let return_str = unsafe { format_token_amount_to_str(cancel.sell.value.as_bytes(), token, &mut AMOUNT_BUF_1) };
+	let swap_str = unsafe { format_address_to_str(swap_id, &mut *(&raw mut ADDR_BUF_1)) };
+	let return_str = unsafe { format_token_amount_to_str(cancel.sell.value.as_bytes(), token, &mut *(&raw mut AMOUNT_BUF_1)) };
 
 	// Check if token is in cache (to decide if we need separate Token field)
 	// Handle both 33-byte and 34-byte token formats
@@ -1426,7 +1427,7 @@ fn review_cancel_swap(
 
 	// Only show separate Token field if token NOT in cache
 	if !token_in_cache {
-		let token_str = unsafe { format_token_to_str(token, &mut ADDR_BUF_2) };
+		let token_str = unsafe { format_token_to_str(token, &mut *(&raw mut ADDR_BUF_2)) };
 		fields[count] = Field { name: "Token", value: token_str };
 		count += 1;
 	}
@@ -1439,7 +1440,7 @@ fn review_cancel_swap(
 			token  // Use main swap token if fee token not specified
 		};
 
-		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut AMOUNT_BUF_2) };
+		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut *(&raw mut AMOUNT_BUF_2)) };
 		fields[count] = Field { name: "Fee", value: fee_amount_str };
 		count += 1;
 
@@ -1460,7 +1461,7 @@ fn review_cancel_swap(
 
 				// Only show separate Fee Token field if NOT in cache
 				if !fee_token_in_cache {
-					let fee_token_str = unsafe { format_token_to_str(fee_token_bytes, &mut SIGNER_BUF_1) };
+					let fee_token_str = unsafe { format_token_to_str(fee_token_bytes, &mut *(&raw mut SIGNER_BUF_1)) };
 					fields[count] = Field { name: "Fee Token", value: fee_token_str };
 					count += 1;
 				}
@@ -1666,8 +1667,8 @@ fn show_blind_signing(ctx: &SignBlockContext, op_name: &str, op_ctx: Option<&OpC
 	static mut SIZE_BUF: [u8; 16] = [0u8; 16];
 	let signer_str = get_signer_address_str();
 	let size_str = unsafe {
-		let len = format_bytes(ctx.bytes_received, &mut SIZE_BUF);
-		core::str::from_utf8_unchecked(&SIZE_BUF[..len])
+		let len = format_bytes(ctx.bytes_received, &mut *(&raw mut SIZE_BUF));
+		core::str::from_utf8_unchecked(&(*(&raw const SIZE_BUF))[..len])
 	};
 
 	let title = op_ctx.map_or(op_name, |c| c.format_title(op_name));

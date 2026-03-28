@@ -70,17 +70,17 @@ fn get_ctx() -> &'static mut SignMessageContext {
 	unsafe {
 		// Initialize on first access
 		static mut INITIALIZED: bool = false;
-		if !INITIALIZED {
-			SIGN_MSG_CTX.write(SignMessageContext::new());
-			INITIALIZED = true;
+		if !*(&raw const INITIALIZED) {
+			(*(&raw mut SIGN_MSG_CTX)).write(SignMessageContext::new());
+			*(&raw mut INITIALIZED) = true;
 		}
-		SIGN_MSG_CTX.assume_init_mut()
+		(*(&raw mut SIGN_MSG_CTX)).assume_init_mut()
 	}
 }
 
 /// Get mutable reference to hasher
 fn get_hasher() -> &'static mut Option<Sha3Hasher> {
-	unsafe { &mut MSG_HASHER }
+	unsafe { &mut *(&raw mut MSG_HASHER) }
 }
 
 pub fn handler_sign_message(comm: &mut Comm) -> Result<(), Reply> {
@@ -250,8 +250,8 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 	static mut SIZE_BUF: [u8; 16] = [0u8; 16];
 	let signer_str = get_signer_address_str();
 	let size_str = unsafe {
-		let len = format_bytes(ctx.bytes_received, &mut SIZE_BUF);
-		core::str::from_utf8_unchecked(&SIZE_BUF[..len])
+		let len = format_bytes(ctx.bytes_received, &mut *(&raw mut SIZE_BUF));
+		core::str::from_utf8_unchecked(&(*(&raw const SIZE_BUF))[..len])
 	};
 
 	// Try to display message content if short, complete, and valid UTF-8

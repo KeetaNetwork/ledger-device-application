@@ -107,11 +107,11 @@ impl TokenCache {
 static mut TOKEN_CACHE: TokenCache = TokenCache::new();
 
 pub fn get_token_cache() -> &'static TokenCache {
-	unsafe { &TOKEN_CACHE }
+	unsafe { &*(&raw const TOKEN_CACHE) }
 }
 
 fn get_token_cache_mut() -> &'static mut TokenCache {
-	unsafe { &mut TOKEN_CACHE }
+	unsafe { &mut *(&raw mut TOKEN_CACHE) }
 }
 
 pub fn handler_provide_token_info(comm: &mut Comm) -> Result<(), Reply> {
