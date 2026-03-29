@@ -2,15 +2,16 @@ name: CodeQL Security Analysis
 
 on:
   push:
-    branches: [master]
+    branches: [master, main]
   pull_request:
-    branches: [master]
+    branches: [master, main]
   workflow_dispatch:
 
 jobs:
   analyze:
     name: Analyze
     runs-on: ubuntu-latest
+    if: github.repository_visibility == 'public' || vars.ENABLE_CODEQL == 'true'
     permissions:
       actions: read
       contents: read
@@ -52,7 +53,6 @@ jobs:
 
       - name: Run security audit
         run: cargo audit
-        continue-on-error: true
 
   dependency-review:
     name: Dependency Review

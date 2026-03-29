@@ -12,8 +12,8 @@
 //! Blind signing requires the user to enable it in app settings.
 
 use super::common::{derive_signer_address, format_bytes, get_signer_address_str, sign_hash, SignPhase};
+use crate::crypto::{der_to_raw_signature, derive_keeta_seed, derive_private_key, parse_index, Algorithm, Sha3Hasher};
 use crate::settings::is_blind_signing_enabled;
-use crate::crypto::{derive_keeta_seed, derive_private_key, der_to_raw_signature, parse_index, Algorithm, Sha3Hasher};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{Field, NbglReview};
 
@@ -256,13 +256,12 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 	};
 
 	// Try to display message content if short, complete, and valid UTF-8
-	let message_preview = if ctx.bytes_received as usize <= MAX_DISPLAY_LEN
-		&& ctx.bytes_received as usize == ctx.display_len
-	{
-		core::str::from_utf8(&ctx.display_buf[..ctx.display_len]).ok()
-	} else {
-		None
-	};
+	let message_preview =
+		if ctx.bytes_received as usize <= MAX_DISPLAY_LEN && ctx.bytes_received as usize == ctx.display_len {
+			core::str::from_utf8(&ctx.display_buf[..ctx.display_len]).ok()
+		} else {
+			None
+		};
 
 	// Show review screen
 	// Clear signing when message is displayable, blind signing otherwise
@@ -279,17 +278,16 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 		if !is_blind_signing_enabled() {
 			// Blind signing is disabled - show error and reject
 			use ledger_device_sdk::nbgl::NbglStatus;
-			NbglStatus::new().text("Blind signing must be\nenabled in Settings").show(false);
+			NbglStatus::new()
+				.text("Blind signing must be\nenabled in Settings")
+				.show(false);
 			return Ok(false);
 		}
 
 		NbglReview::new()
 			.blind()
 			.titles("Review", "Sign Message", "Confirm signing?")
-			.show(&[
-				Field { name: "Account", value: signer_str },
-				Field { name: "Size", value: size_str },
-			])
+			.show(&[Field { name: "Account", value: signer_str }, Field { name: "Size", value: size_str }])
 	};
 
 	Ok(approved)

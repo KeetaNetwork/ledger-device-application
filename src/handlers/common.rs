@@ -1,8 +1,8 @@
 //! Shared utilities for signing handlers
 
 use crate::crypto::{
-	compress_pubkey, derive_keeta_seed, derive_private_key, generate_address, Algorithm,
-	MAX_ADDRESS_LEN, MAX_DER_SIG_LEN,
+	compress_pubkey, derive_keeta_seed, derive_private_key, generate_address, Algorithm, MAX_ADDRESS_LEN,
+	MAX_DER_SIG_LEN,
 };
 use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1};
 use ledger_device_sdk::io::{Reply, StatusWords};
@@ -24,8 +24,7 @@ pub fn derive_pubkey_and_address(
 	let seed = derive_keeta_seed()?;
 
 	// Derive private key using HKDF
-	let private_key =
-		derive_private_key(&seed, index, algorithm).map_err(|_| StatusWords::Unknown)?;
+	let private_key = derive_private_key(&seed, index, algorithm).map_err(|_| StatusWords::Unknown)?;
 
 	// Get public key based on algorithm
 	let mut pubkey_bytes = [0u8; 33];

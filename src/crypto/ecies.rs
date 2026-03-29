@@ -86,11 +86,7 @@ fn kdf(shared_secret: &[u8; 32]) -> ([u8; 16], [u8; 32]) {
 	(encryption_key, mac_key)
 }
 
-fn decrypt_with_shared_secret(
-	shared_secret: &[u8; 32],
-	input: &[u8],
-	output: &mut [u8],
-) -> Result<usize, EciesError> {
+fn decrypt_with_shared_secret(shared_secret: &[u8; 32], input: &[u8], output: &mut [u8]) -> Result<usize, EciesError> {
 	if input.len() < ECIES_OVERHEAD {
 		return Err(EciesError::InputTooShort);
 	}
@@ -122,11 +118,7 @@ fn decrypt_with_shared_secret(
 }
 
 #[cfg(feature = "device")]
-pub fn ecies_decrypt(
-	private_key: &[u8; 32],
-	input: &[u8],
-	output: &mut [u8],
-) -> Result<usize, EciesError> {
+pub fn ecies_decrypt(private_key: &[u8; 32], input: &[u8], output: &mut [u8]) -> Result<usize, EciesError> {
 	use ledger_device_sdk::ecc::Secp256k1;
 
 	if input.len() < ECIES_OVERHEAD {
@@ -135,7 +127,9 @@ pub fn ecies_decrypt(
 
 	let ephemeral_pk = &input[0..65];
 	let secret = Secp256k1::from(private_key);
-	let shared_secret = secret.ecdh(ephemeral_pk).map_err(|_| EciesError::EcdhFailed)?;
+	let shared_secret = secret
+		.ecdh(ephemeral_pk)
+		.map_err(|_| EciesError::EcdhFailed)?;
 
 	decrypt_with_shared_secret(&shared_secret, input, output)
 }
@@ -196,28 +190,19 @@ mod tests {
 		.unwrap();
 		let public_key = private_key.as_public_key();
 
-		let test_messages: &[&[u8]] = &[
-			b"",
-			b"a",
-			b"Hello World!",
-			&[0x42u8; 100],
-			&[0xFFu8; 399],
-		];
+		let test_messages: &[&[u8]] = &[b"", b"a", b"Hello World!", &[0x42u8; 100], &[0xFFu8; 399]];
 
 		for msg in test_messages {
 			let ciphertext = EciesSecp256k1::encrypt(&public_key, *msg).unwrap();
 
-			let ephemeral_pk = keetanetwork_crypto::algorithms::secp256k1::Secp256k1PublicKey::try_from(
-				&ciphertext[0..65],
-			)
-			.unwrap();
+			let ephemeral_pk =
+				keetanetwork_crypto::algorithms::secp256k1::Secp256k1PublicKey::try_from(&ciphertext[0..65]).unwrap();
 			let shared_secret_vec = private_key.ecdh(&ephemeral_pk).unwrap();
 			let mut shared_secret = [0u8; 32];
 			shared_secret.copy_from_slice(&shared_secret_vec);
 
 			let mut output = [0u8; 512];
-			let len =
-				decrypt_with_shared_secret(&shared_secret, &ciphertext, &mut output).unwrap();
+			let len = decrypt_with_shared_secret(&shared_secret, &ciphertext, &mut output).unwrap();
 			assert_eq!(&output[..len], *msg);
 		}
 	}
@@ -238,10 +223,8 @@ mod tests {
 		let plaintext = b"Do not tamper with me";
 		let mut ciphertext = EciesSecp256k1::encrypt(&public_key, plaintext).unwrap();
 
-		let ephemeral_pk = keetanetwork_crypto::algorithms::secp256k1::Secp256k1PublicKey::try_from(
-			&ciphertext[0..65],
-		)
-		.unwrap();
+		let ephemeral_pk =
+			keetanetwork_crypto::algorithms::secp256k1::Secp256k1PublicKey::try_from(&ciphertext[0..65]).unwrap();
 		let shared_secret_vec = private_key.ecdh(&ephemeral_pk).unwrap();
 		let mut shared_secret = [0u8; 32];
 		shared_secret.copy_from_slice(&shared_secret_vec);

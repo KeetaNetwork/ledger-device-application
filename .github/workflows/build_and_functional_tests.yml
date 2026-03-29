@@ -2,9 +2,9 @@ name: Build and Functional Tests
 
 on:
   push:
-    branches: [master]
+    branches: [master, main]
   pull_request:
-    branches: [master]
+    branches: [master, main]
   workflow_dispatch:
 
 jobs:
@@ -95,4 +95,3 @@ jobs:
 
       - name: Run clippy
         run: cargo clippy --target thumbv6m-none-eabi -- -D warnings
-        continue-on-error: true

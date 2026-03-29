@@ -21,14 +21,12 @@ pub fn handler_get_public_key(comm: &mut Comm, display: bool) -> Result<(), Repl
 
 	// Derive public key and address
 	let mut address_buf = [0u8; MAX_ADDRESS_LEN];
-	let (pubkey_bytes, pubkey_len, address_len) =
-		derive_pubkey_and_address(index, algorithm, &mut address_buf)?;
+	let (pubkey_bytes, pubkey_len, address_len) = derive_pubkey_and_address(index, algorithm, &mut address_buf)?;
 
 	// Display on device if requested
 	if display {
 		// Convert address bytes to string slice for display
-		let address_str =
-			core::str::from_utf8(&address_buf[..address_len]).map_err(|_| StatusWords::Unknown)?;
+		let address_str = core::str::from_utf8(&address_buf[..address_len]).map_err(|_| StatusWords::Unknown)?;
 
 		// Show address review screen and wait for user confirmation
 		let approved = NbglAddressReview::new()

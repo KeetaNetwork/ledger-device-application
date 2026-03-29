@@ -5,9 +5,9 @@ mod params;
 mod signature;
 
 pub use address::{compress_pubkey, generate_address, MAX_ADDRESS_LEN};
-pub use ecies::{EciesError, ECIES_OVERHEAD, MAX_ECIES_BUFFER};
 #[cfg(feature = "device")]
 pub use ecies::ecies_decrypt;
+pub use ecies::{EciesError, ECIES_OVERHEAD, MAX_ECIES_BUFFER};
 pub use kdf::{derive_private_key, sha3_impl::Sha3Hasher};
 pub use params::Algorithm;
 pub use signature::{der_to_raw_signature, MAX_DER_SIG_LEN};

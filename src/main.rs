@@ -32,9 +32,9 @@ mod device {
 	use super::handlers::sign_block::handler_sign_block;
 	use super::handlers::sign_message::handler_sign_message;
 	use super::settings::get_settings;
+	use ledger_device_sdk::include_gif;
 	use ledger_device_sdk::io::{ApduHeader, Comm, Reply, StatusWords};
 	use ledger_device_sdk::nbgl::{init_comm, NbglGlyph, NbglHomeAndSettings};
-	use ledger_device_sdk::include_gif;
 
 	ledger_device_sdk::set_panic!(ledger_device_sdk::exiting_panic);
 
@@ -70,12 +70,10 @@ mod device {
 
 	// App icon for home screen (device-specific sizes)
 	#[cfg(any(target_os = "stax", target_os = "flex"))]
-	const KEETA_ICON: NbglGlyph =
-		NbglGlyph::from_include(include_gif!("icons/keeta_64x64.png", NBGL));
+	const KEETA_ICON: NbglGlyph = NbglGlyph::from_include(include_gif!("icons/keeta_64x64.png", NBGL));
 
 	#[cfg(any(target_os = "nanosplus", target_os = "nanox"))]
-	const KEETA_ICON: NbglGlyph =
-		NbglGlyph::from_include(include_gif!("icons/keeta_14x14.png", NBGL));
+	const KEETA_ICON: NbglGlyph = NbglGlyph::from_include(include_gif!("icons/keeta_14x14.png", NBGL));
 
 	/// Settings strings for the settings menu
 	const SETTINGS_STRINGS: [[&str; 2]; 1] = [["Blind signing", "Enable transaction blind signing"]];

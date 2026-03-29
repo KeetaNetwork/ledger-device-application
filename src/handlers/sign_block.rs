@@ -4,13 +4,13 @@
 //! Blind signing requires the user to enable it in app settings.
 
 use super::common::{derive_signer_address, format_bytes, format_u128, get_signer_address_str, sign_hash, SignPhase};
-use crate::settings::is_blind_signing_enabled;
-use keetanetwork_block::permissions::BASE_PERMISSIONS;
 use crate::crypto::{
 	der_to_raw_signature, derive_keeta_seed, derive_private_key, generate_address, parse_index, Algorithm, Sha3Hasher,
 	MAX_ADDRESS_LEN,
 };
+use crate::settings::is_blind_signing_enabled;
 use der::{Decode, Header, Reader, SliceReader};
+use keetanetwork_block::permissions::BASE_PERMISSIONS;
 use keetanetwork_block::{
 	AdjustMethod, AdjustMethodRelative, CancelSwapOp, CreateIdentifierArgs, CreateIdentifierOp, ManageCertificateOp,
 	MatchSwapOp, ModifyPermissionsOp, NullOr, Operation, ReceiveOp, SendOp, SetInfoOp, SetRepOp,
@@ -72,8 +72,8 @@ pub struct SignBlockContext {
 	op_index: u16, // 1-based operation counter
 	user_rejected: bool,
 	// Block account (token identifier for TokenAdminSupply operations)
-	account: [u8; 34],  // Up to 34 bytes for account address
-	account_len: u8,    // Actual length of account data
+	account: [u8; 34], // Up to 34 bytes for account address
+	account_len: u8,   // Actual length of account data
 }
 
 impl SignBlockContext {
@@ -276,12 +276,10 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 			raw.copy_from_slice(&signature[..64]);
 			raw
 		}
-		_ => {
-			der_to_raw_signature(&signature, sig_len).map_err(|_| {
-				cleanup();
-				StatusWords::Unknown
-			})?
-		}
+		_ => der_to_raw_signature(&signature, sig_len).map_err(|_| {
+			cleanup();
+			StatusWords::Unknown
+		})?,
 	};
 
 	comm.append(&raw_sig);
@@ -603,7 +601,7 @@ fn review_single_operation(ctx: &SignBlockContext) -> Result<bool, Reply> {
 	// op_index == 1 && ops_remaining == 0 means this is the sole operation.
 	let op_ctx_val = OpContext { current: ctx.op_index as usize };
 	let op_ctx = match (ctx.op_index, ctx.ops_remaining) {
-		(1, 0) => None, // Single operation - no numbering
+		(1, 0) => None,         // Single operation - no numbering
 		_ => Some(&op_ctx_val), // Multiple operations - show numbering
 	};
 
@@ -823,10 +821,7 @@ fn review_set_rep(rep: &SetRepOp, op_ctx: Option<&OpContext>) -> Result<bool, Re
 	let title = op_ctx.map_or("Set Rep", |c| c.format_title("Set Rep"));
 	let approved = NbglReview::new()
 		.titles("Review", title, "Confirm transaction?")
-		.show(&[
-			Field { name: "Account", value: signer_str },
-			Field { name: "Representative", value: rep_str },
-		]);
+		.show(&[Field { name: "Account", value: signer_str }, Field { name: "Representative", value: rep_str }]);
 
 	Ok(approved)
 }
@@ -847,7 +842,10 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 		if len == 0 {
 			"None"
 		} else {
-			core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_BUF); &b[..len] })
+			core::str::from_utf8_unchecked({
+				let b: &[u8; 128] = &*(&raw const PERM_BUF);
+				&b[..len]
+			})
 		}
 	});
 
@@ -857,7 +855,10 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 		} else {
 			unsafe {
 				let len = format_external_permissions(p.external, &mut *(&raw mut PERM_EXT_BUF));
-				Some(core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_EXT_BUF); &b[..len] }))
+				Some(core::str::from_utf8_unchecked({
+					let b: &[u8; 128] = &*(&raw const PERM_EXT_BUF);
+					&b[..len]
+				}))
 			}
 		}
 	});
@@ -938,7 +939,9 @@ fn review_set_info(info: &SetInfoOp, op_ctx: Option<&OpContext>) -> Result<bool,
 			if !is_blind_signing_enabled() {
 				// Blind signing is disabled - show error and reject
 				use ledger_device_sdk::nbgl::NbglStatus;
-				NbglStatus::new().text("Blind signing must be\nenabled in Settings").show(false);
+				NbglStatus::new()
+					.text("Blind signing must be\nenabled in Settings")
+					.show(false);
 				return Ok(false);
 			}
 
@@ -996,7 +999,10 @@ fn review_modify_permissions(
 			if len == 0 {
 				"None"
 			} else {
-				core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_BUF); &b[..len] })
+				core::str::from_utf8_unchecked({
+					let b: &[u8; 128] = &*(&raw const PERM_BUF);
+					&b[..len]
+				})
 			}
 		},
 		None => "Clear",
@@ -1008,7 +1014,10 @@ fn review_modify_permissions(
 		} else {
 			unsafe {
 				let len = format_external_permissions(p.external, &mut *(&raw mut PERM_EXT_BUF));
-				Some(core::str::from_utf8_unchecked({ let b: &[u8; 128] = &*(&raw const PERM_EXT_BUF); &b[..len] }))
+				Some(core::str::from_utf8_unchecked({
+					let b: &[u8; 128] = &*(&raw const PERM_EXT_BUF);
+					&b[..len]
+				}))
 			}
 		}
 	});
@@ -1152,8 +1161,10 @@ fn review_create_identifier(
 			let sell_token_str = unsafe { format_token_to_str(sell_token, &mut *(&raw mut ADDR_BUF_2)) };
 			let buy_token_str = unsafe { format_token_to_str(buy_token, &mut *(&raw mut SIGNER_BUF_2)) };
 
-			let sell_rate_str = unsafe { format_amount_to_str(s.sell_token_rate.rate.as_bytes(), &mut *(&raw mut AMOUNT_BUF_1)) };
-			let buy_rate_str = unsafe { format_amount_to_str(s.buy_token_rate.rate.as_bytes(), &mut *(&raw mut AMOUNT_BUF_2)) };
+			let sell_rate_str =
+				unsafe { format_amount_to_str(s.sell_token_rate.rate.as_bytes(), &mut *(&raw mut AMOUNT_BUF_1)) };
+			let buy_rate_str =
+				unsafe { format_amount_to_str(s.buy_token_rate.rate.as_bytes(), &mut *(&raw mut AMOUNT_BUF_2)) };
 			let quantity_str = unsafe { format_amount_to_str(s.quantity.as_bytes(), &mut *(&raw mut AMOUNT_BUF_3)) };
 
 			let approved = NbglReview::new()
@@ -1184,7 +1195,11 @@ fn review_create_identifier(
 	}
 }
 
-fn review_token_supply(supply: &TokenAdminSupplyOp, ctx: &SignBlockContext, op_ctx: Option<&OpContext>) -> Result<bool, Reply> {
+fn review_token_supply(
+	supply: &TokenAdminSupplyOp,
+	ctx: &SignBlockContext,
+	op_ctx: Option<&OpContext>,
+) -> Result<bool, Reply> {
 	let amount = supply.amount.as_bytes();
 
 	// Try to get token address from block account (skip first byte for algorithm)
@@ -1312,8 +1327,10 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 	// Format Sell and Buy amounts with token symbols (if cached)
 	let sell_token = swap.sell.token.as_bytes();
 	let buy_token = swap.buy.token.as_bytes();
-	let sell_amount_str = unsafe { format_token_amount_to_str(swap.sell.value.as_bytes(), sell_token, &mut *(&raw mut AMOUNT_BUF_1)) };
-	let buy_amount_str = unsafe { format_token_amount_to_str(swap.buy.value.as_bytes(), buy_token, &mut *(&raw mut AMOUNT_BUF_2)) };
+	let sell_amount_str =
+		unsafe { format_token_amount_to_str(swap.sell.value.as_bytes(), sell_token, &mut *(&raw mut AMOUNT_BUF_1)) };
+	let buy_amount_str =
+		unsafe { format_token_amount_to_str(swap.buy.value.as_bytes(), buy_token, &mut *(&raw mut AMOUNT_BUF_2)) };
 
 	let mut fields = [
 		Field { name: "Account", value: signer_str },
@@ -1332,10 +1349,11 @@ fn review_match_swap(swap: &MatchSwapOp, ctx: &SignBlockContext, op_ctx: Option<
 		let fee_token_addr = if let NullOr::Value(fee_token) = &fee.token {
 			fee_token.as_bytes()
 		} else {
-			&[]  // No token specified, will use 0 decimals
+			&[] // No token specified, will use 0 decimals
 		};
 
-		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut *(&raw mut AMOUNT_BUF_3)) };
+		let fee_amount_str =
+			unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut *(&raw mut AMOUNT_BUF_3)) };
 		fields[count] = Field { name: "Fee", value: fee_amount_str };
 		count += 1;
 
@@ -1393,7 +1411,8 @@ fn review_cancel_swap(
 
 	let signer_str = get_signer_address_str();
 	let swap_str = unsafe { format_address_to_str(swap_id, &mut *(&raw mut ADDR_BUF_1)) };
-	let return_str = unsafe { format_token_amount_to_str(cancel.sell.value.as_bytes(), token, &mut *(&raw mut AMOUNT_BUF_1)) };
+	let return_str =
+		unsafe { format_token_amount_to_str(cancel.sell.value.as_bytes(), token, &mut *(&raw mut AMOUNT_BUF_1)) };
 
 	// Check if token is in cache (to decide if we need separate Token field)
 	// Handle both 33-byte and 34-byte token formats
@@ -1438,10 +1457,11 @@ fn review_cancel_swap(
 		let fee_token_addr = if let NullOr::Value(fee_token) = &fee.token {
 			fee_token.as_bytes()
 		} else {
-			token  // Use main swap token if fee token not specified
+			token // Use main swap token if fee token not specified
 		};
 
-		let fee_amount_str = unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut *(&raw mut AMOUNT_BUF_2)) };
+		let fee_amount_str =
+			unsafe { format_token_amount_to_str(fee.value.as_bytes(), fee_token_addr, &mut *(&raw mut AMOUNT_BUF_2)) };
 		fields[count] = Field { name: "Fee", value: fee_amount_str };
 		count += 1;
 
@@ -1661,7 +1681,9 @@ fn show_blind_signing(ctx: &SignBlockContext, op_name: &str, op_ctx: Option<&OpC
 	if !is_blind_signing_enabled() {
 		// Blind signing is disabled - show error and reject
 		use ledger_device_sdk::nbgl::NbglStatus;
-		NbglStatus::new().text("Blind signing must be\nenabled in Settings").show(false);
+		NbglStatus::new()
+			.text("Blind signing must be\nenabled in Settings")
+			.show(false);
 		return Ok(false);
 	}
 
@@ -1677,10 +1699,7 @@ fn show_blind_signing(ctx: &SignBlockContext, op_name: &str, op_ctx: Option<&OpC
 	let approved = NbglReview::new()
 		.blind()
 		.titles("Review", title, "Confirm signing?")
-		.show(&[
-			Field { name: "Account", value: signer_str },
-			Field { name: "Block size", value: size_str },
-		]);
+		.show(&[Field { name: "Account", value: signer_str }, Field { name: "Block size", value: size_str }]);
 
 	Ok(approved)
 }

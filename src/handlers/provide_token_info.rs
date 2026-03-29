@@ -53,10 +53,7 @@ pub struct TokenCache {
 
 impl TokenCache {
 	const fn new() -> Self {
-		Self {
-			entries: [TokenCacheEntry::new(); MAX_CACHED_TOKENS],
-			count: 0,
-		}
+		Self { entries: [TokenCacheEntry::new(); MAX_CACHED_TOKENS], count: 0 }
 	}
 
 	pub fn lookup(&self, token_address: &[u8; TOKEN_ADDRESS_LEN]) -> Option<&TokenCacheEntry> {
@@ -117,8 +114,7 @@ fn get_token_cache_mut() -> &'static mut TokenCache {
 pub fn handler_provide_token_info(comm: &mut Comm) -> Result<(), Reply> {
 	let data = comm.get_data().map_err(|_| StatusWords::BadLen)?;
 
-	let (symbol, token_address, decimals, signed_payload, signature) =
-		parse_token_info(data)?;
+	let (symbol, token_address, decimals, signed_payload, signature) = parse_token_info(data)?;
 
 	if symbol.is_empty() || symbol.len() > MAX_SYMBOL_LEN {
 		return Err(StatusWords::BadLen.into());
@@ -156,7 +152,9 @@ fn parse_token_info(data: &[u8]) -> Result<(&[u8], &[u8], u8, &[u8], &[u8]), Rep
 	if data_header.tag != Tag::Sequence {
 		return Err(StatusWords::BadLen.into());
 	}
-	let _data_content = reader.read_slice(data_header.length).map_err(|_| StatusWords::BadLen)?;
+	let _data_content = reader
+		.read_slice(data_header.length)
+		.map_err(|_| StatusWords::BadLen)?;
 	let data_end = u32::from(reader.position()) as usize;
 	let token_data_bytes = &data[data_start..data_end];
 
@@ -165,7 +163,9 @@ fn parse_token_info(data: &[u8]) -> Result<(&[u8], &[u8], u8, &[u8], &[u8]), Rep
 	if sig_header.tag != Tag::OctetString {
 		return Err(StatusWords::BadLen.into());
 	}
-	let signature = reader.read_slice(sig_header.length).map_err(|_| StatusWords::BadLen)?;
+	let signature = reader
+		.read_slice(sig_header.length)
+		.map_err(|_| StatusWords::BadLen)?;
 
 	// Parse the inner TokenData fields
 	let mut inner = SliceReader::new(token_data_bytes).map_err(|_| StatusWords::BadLen)?;
@@ -179,21 +179,27 @@ fn parse_token_info(data: &[u8]) -> Result<(&[u8], &[u8], u8, &[u8], &[u8]), Rep
 	if sym_header.tag != Tag::Utf8String {
 		return Err(StatusWords::BadLen.into());
 	}
-	let symbol = inner.read_slice(sym_header.length).map_err(|_| StatusWords::BadLen)?;
+	let symbol = inner
+		.read_slice(sym_header.length)
+		.map_err(|_| StatusWords::BadLen)?;
 
 	// address: OCTET STRING
 	let addr_header = der::Header::decode(&mut inner).map_err(|_| StatusWords::BadLen)?;
 	if addr_header.tag != Tag::OctetString {
 		return Err(StatusWords::BadLen.into());
 	}
-	let token_address = inner.read_slice(addr_header.length).map_err(|_| StatusWords::BadLen)?;
+	let token_address = inner
+		.read_slice(addr_header.length)
+		.map_err(|_| StatusWords::BadLen)?;
 
 	// decimals: INTEGER
 	let dec_header = der::Header::decode(&mut inner).map_err(|_| StatusWords::BadLen)?;
 	if dec_header.tag != Tag::Integer {
 		return Err(StatusWords::BadLen.into());
 	}
-	let dec_bytes = inner.read_slice(dec_header.length).map_err(|_| StatusWords::BadLen)?;
+	let dec_bytes = inner
+		.read_slice(dec_header.length)
+		.map_err(|_| StatusWords::BadLen)?;
 	let decimals = *dec_bytes.last().ok_or(Reply::from(StatusWords::BadLen))?;
 
 	// chainId: INTEGER (read to validate, not used directly)
@@ -201,7 +207,9 @@ fn parse_token_info(data: &[u8]) -> Result<(&[u8], &[u8], u8, &[u8], &[u8]), Rep
 	if chain_header.tag != Tag::Integer {
 		return Err(StatusWords::BadLen.into());
 	}
-	let _chain_bytes = inner.read_slice(chain_header.length).map_err(|_| StatusWords::BadLen)?;
+	let _chain_bytes = inner
+		.read_slice(chain_header.length)
+		.map_err(|_| StatusWords::BadLen)?;
 
 	Ok((symbol, token_address, decimals, token_data_bytes, signature))
 }

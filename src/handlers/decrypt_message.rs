@@ -1,10 +1,10 @@
 //! DECRYPT_MESSAGE handler (INS 0x05).
 //! Streaming protocol: FIRST (index + data) -> ADD* -> LAST (triggers decryption).
 
-use super::common::{derive_signer_address, get_signer_address_str, format_bytes, SignPhase};
+use super::common::{derive_signer_address, format_bytes, get_signer_address_str, SignPhase};
 use crate::crypto::{
-	derive_keeta_seed, derive_private_key, ecies_decrypt, parse_index,
-	Algorithm, EciesError, ECIES_OVERHEAD, MAX_ECIES_BUFFER,
+	derive_keeta_seed, derive_private_key, ecies_decrypt, parse_index, Algorithm, EciesError, ECIES_OVERHEAD,
+	MAX_ECIES_BUFFER,
 };
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{Field, NbglReview};
@@ -18,12 +18,7 @@ pub struct DecryptMessageContext {
 
 impl DecryptMessageContext {
 	pub const fn new() -> Self {
-		Self {
-			index: 0,
-			bytes_received: 0,
-			active: false,
-			buffer: [0u8; MAX_ECIES_BUFFER],
-		}
+		Self { index: 0, bytes_received: 0, active: false, buffer: [0u8; MAX_ECIES_BUFFER] }
 	}
 
 	pub fn reset(&mut self) {
@@ -34,8 +29,7 @@ impl DecryptMessageContext {
 	}
 }
 
-static mut DECRYPT_CTX: core::mem::MaybeUninit<DecryptMessageContext> =
-	core::mem::MaybeUninit::uninit();
+static mut DECRYPT_CTX: core::mem::MaybeUninit<DecryptMessageContext> = core::mem::MaybeUninit::uninit();
 
 fn get_ctx() -> &'static mut DecryptMessageContext {
 	unsafe {
@@ -151,11 +145,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 	let mut plaintext = [0u8; MAX_ECIES_BUFFER];
 
 	let ctx = get_ctx();
-	let result = ecies_decrypt(
-		&*private_key,
-		&ctx.buffer[..total_len],
-		&mut plaintext,
-	);
+	let result = ecies_decrypt(&*private_key, &ctx.buffer[..total_len], &mut plaintext);
 
 	match result {
 		Ok(len) => {
@@ -167,7 +157,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 			ctx.reset();
 			match e {
 				EciesError::HmacMismatch => Err(Reply(0x6982)), // Security status not satisfied
-				EciesError::EcdhFailed => Err(Reply(0x6A80)), // Incorrect data
+				EciesError::EcdhFailed => Err(Reply(0x6A80)),   // Incorrect data
 				_ => Err(StatusWords::Unknown.into()),
 			}
 		}
@@ -192,10 +182,7 @@ fn show_decrypt_confirmation(ctx: &DecryptMessageContext) -> Result<bool, Reply>
 
 	let approved = NbglReview::new()
 		.titles("Review", "Decrypt Message", "Confirm decryption?")
-		.show(&[
-			Field { name: "Account", value: signer_str },
-			Field { name: "Message size", value: size_str },
-		]);
+		.show(&[Field { name: "Account", value: signer_str }, Field { name: "Message size", value: size_str }]);
 
 	Ok(approved)
 }
