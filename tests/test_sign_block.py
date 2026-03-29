@@ -109,5 +109,3 @@ def test_sign_block_chunked_verify(client, auto_approve):
     assert len(raw_sig) == 64
 
     assert verify_secp256k1_signature(pubkey, SET_REP_BLOCK, raw_sig)
-
-

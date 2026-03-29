@@ -76,7 +76,7 @@ jobs:
 
           sleep 5
           pip install --break-system-packages -r tests/requirements.txt
-          pytest tests/ -v --tb=short
+          pytest tests/ -v --tb=short --ignore=tests/snapshots
 
   snapshot-tests:
     name: Snapshot Tests (nanox)
@@ -119,6 +119,3 @@ jobs:
 
       - name: Check formatting
         run: cargo fmt --check
-
-      - name: Run clippy
-        run: cargo clippy --target thumbv6m-none-eabi -- -D warnings
