@@ -78,6 +78,33 @@ jobs:
           pip install --break-system-packages -r tests/requirements.txt
           pytest tests/ -v --tb=short
 
+  snapshot-tests:
+    name: Snapshot Tests (nanox)
+    runs-on: ubuntu-latest
+    needs: build
+    container:
+      image: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download app binary
+        uses: actions/download-artifact@v4
+        with:
+          name: keeta-ledger-app-nanox
+          path: target/nanox/release/
+
+      - name: Make binary executable
+        run: chmod +x target/nanox/release/keeta-ledger-app
+
+      - name: Install Ragger
+        run: pip install --break-system-packages pytest 'ragger[speculos]>=1.21.1'
+
+      - name: Run snapshot tests
+        run: |
+          cd tests/snapshots
+          python3 -m pytest -v --tb=short --device nanox
+
   lint:
     name: Rust Lint
     runs-on: ubuntu-latest

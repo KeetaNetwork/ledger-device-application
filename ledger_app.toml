@@ -2,11 +2,12 @@
 # This file is used by cargo-ledger and Ledger's build/review process
 
 [app]
-name = "Keeta"
-version = "0.1.0"
 build_directory = "./"
 sdk = "Rust"
 devices = ["nanos+", "nanox", "stax", "flex"]
 
 [tests]
 pytest_directory = "./tests/"
+
+[pytest.snapshots]
+directory = "./tests/snapshots/"
