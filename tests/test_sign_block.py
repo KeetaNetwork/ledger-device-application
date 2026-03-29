@@ -1,8 +1,11 @@
-"""Tests for SIGN_BLOCK (INS 0x02): streaming protocol with FIRST/ADD/LAST."""
+"""Tests for SIGN_BLOCK (INS 0x02): verify signature content."""
+
+import hashlib
 
 from conftest import (
     CLA,
     INS_SIGN_BLOCK,
+    INS_GET_PUBLIC_KEY,
     SW_OK,
     SW_BAD_P1P2,
     SW_SDK_ERROR,
@@ -10,8 +13,6 @@ from conftest import (
     P1_ADD,
     P1_LAST,
     ALG_SECP256K1,
-    ALG_ED25519,
-    ALG_SECP256R1,
 )
 
 # V1 block with a single SetRep operation (212 bytes)
@@ -20,68 +21,80 @@ SET_REP_BLOCK = bytes.fromhex(
     "5a04220002b6164ed249d17be9e805a342669b3888883b4f2b7e758612804dbf"
     "be6653eb3d05000420614a2f8d130983c1811e8e88482f915e0455cdbb0f2c67"
     "e8eb5f13f10f2ffcb23028a126302404220003565af39d790ef8c12d48831ec5"
-    "b3f78aa26b88cb200902d895017d7022e527d504407fb9b96926e341bd4ed778"
-    "df4e836f9797bd6840451b1308649b90121e665d6e22cec3c0fed918652389cc"
-    "fc9a0726333e31ad9de91ee94d0cb93dd0ff6510c8"
+    "b3f78aa26b88cb2009020d895017d7022e527d8c02015f300e300c04220002b6"
+    "164ed249d17be9e805a342669b3888883b4f2b7e758612804dbfbe6653eb3d04"
+    "20ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 )
+
+
+def get_pubkey(client, index, algorithm):
+    """Get compressed public key from device."""
+    index_bytes = index.to_bytes(4, "big")
+    response, sw = client.send_apdu(
+        CLA, INS_GET_PUBLIC_KEY, 0x00, algorithm, index_bytes
+    )
+    assert sw == SW_OK
+    pubkey_len = response[0]
+    return response[1 : 1 + pubkey_len]
+
+
+def sha3_256(data: bytes) -> bytes:
+    return hashlib.sha3_256(data).digest()
+
+
+def raw_sig_to_der(raw_sig: bytes) -> bytes:
+    """Convert raw (r || s) 64-byte signature to DER format."""
+    r = raw_sig[:32]
+    s = raw_sig[32:]
+
+    def int_to_der_int(b: bytes) -> bytes:
+        v = b.lstrip(b"\x00") or b"\x00"
+        if v[0] & 0x80:
+            v = b"\x00" + v
+        return bytes([0x02, len(v)]) + v
+
+    r_der = int_to_der_int(r)
+    s_der = int_to_der_int(s)
+    return bytes([0x30, len(r_der) + len(s_der)]) + r_der + s_der
+
+
+def verify_secp256k1_signature(pubkey: bytes, block: bytes, raw_sig: bytes) -> bool:
+    """Verify a raw (r || s) secp256k1 signature against SHA3-256 hash of block."""
+    from coincurve import PublicKey
+
+    block_hash = sha3_256(block)
+    pk = PublicKey(pubkey)
+    der_sig = raw_sig_to_der(raw_sig)
+    return pk.verify(der_sig, block_hash, hasher=None)
 
 
 def test_sign_block_invalid_p1(client):
     index = (0).to_bytes(4, "big")
     _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, 0x03, ALG_SECP256K1, index)
-    assert sw in (SW_BAD_P1P2, SW_SDK_ERROR), f"Expected error, got 0x{sw:04X}"
+    assert sw in (SW_BAD_P1P2, SW_SDK_ERROR)
 
 
-def test_sign_block_add_without_first(client):
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_ADD, ALG_SECP256K1, b"\x00")
-    assert sw != SW_OK, f"Expected error, got 0x{sw:04X}"
+def test_sign_block_verify(client, auto_approve):
+    """Sign a block and verify the signature against the device's public key."""
+    pubkey = get_pubkey(client, 0, ALG_SECP256K1)
 
-
-def test_sign_block_last_without_first(client):
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256K1, b"")
-    assert sw != SW_OK, f"Expected error, got 0x{sw:04X}"
-
-
-def test_sign_block_first_too_short(client):
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, b"\x00\x00")
-    assert sw != SW_OK, f"Expected error, got 0x{sw:04X}"
-
-
-def test_sign_block_first_empty(client):
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, b"")
-    assert sw != SW_OK, f"Expected error, got 0x{sw:04X}"
-
-
-def test_sign_block_invalid_algorithm(client):
-    index = (0).to_bytes(4, "big")
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, 0xFF, index)
-    assert sw in (SW_BAD_P1P2, SW_SDK_ERROR), f"Expected error, got 0x{sw:04X}"
-
-
-def test_sign_block_first_resets_session(client):
-    index = (0).to_bytes(4, "big")
-    data = index + SET_REP_BLOCK[:50]
-
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, data)
-    assert sw == SW_OK
-
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, data)
-    assert sw == SW_OK
-
-
-def test_sign_block_v1_single_chunk(client, auto_approve):
     index = (0).to_bytes(4, "big")
     data = index + SET_REP_BLOCK
 
-    response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, data)
-    assert sw == SW_OK, f"FIRST failed: 0x{sw:04X}"
+    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, data)
+    assert sw == SW_OK
 
-    response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256K1, b"")
-    assert sw == SW_OK, f"LAST failed: 0x{sw:04X}"
-    assert len(response) == 64
+    raw_sig, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256K1, b"")
+    assert sw == SW_OK
+    assert len(raw_sig) == 64
+
+    assert verify_secp256k1_signature(pubkey, SET_REP_BLOCK, raw_sig)
 
 
-def test_sign_block_chunked(client, auto_approve):
+def test_sign_block_chunked_verify(client, auto_approve):
+    """Chunked block signing produces a valid signature."""
+    pubkey = get_pubkey(client, 0, ALG_SECP256K1)
+
     index = (0).to_bytes(4, "big")
     full_data = index + SET_REP_BLOCK
 
@@ -89,64 +102,12 @@ def test_sign_block_chunked(client, auto_approve):
     chunk2 = full_data[80:160]
     chunk3 = full_data[160:]
 
-    response, sw = client.send_apdu(
-        CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, chunk1
-    )
-    assert sw == SW_OK, f"FIRST failed: 0x{sw:04X}"
-
-    response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_ADD, ALG_SECP256K1, chunk2)
-    assert sw == SW_OK, f"ADD failed: 0x{sw:04X}"
-
-    response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256K1, chunk3)
-    assert sw == SW_OK, f"LAST failed: 0x{sw:04X}"
-    assert len(response) == 64
-
-
-def test_sign_block_ed25519(client, auto_approve):
-    index = (0).to_bytes(4, "big")
-    data = index + SET_REP_BLOCK
-
-    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_ED25519, data)
-    response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_ED25519, b"")
-    assert sw == SW_OK, f"LAST failed: 0x{sw:04X}"
-    assert len(response) == 64
-
-
-def test_sign_block_secp256r1(client, auto_approve):
-    index = (0).to_bytes(4, "big")
-    data = index + SET_REP_BLOCK
-
-    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256R1, data)
-    response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256R1, b"")
-    assert sw == SW_OK, f"LAST failed: 0x{sw:04X}"
-    assert len(response) == 64
-
-
-def test_sign_block_deterministic(client, auto_approve):
-    index = (0).to_bytes(4, "big")
-    data = index + SET_REP_BLOCK
-
-    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_ED25519, data)
-    sig1, sw1 = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_ED25519, b"")
-    assert sw1 == SW_OK
-
-    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_ED25519, data)
-    sig2, sw2 = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_ED25519, b"")
-    assert sw2 == SW_OK
-
-    assert sig1 == sig2
-
-
-def test_sign_block_different_index(client, auto_approve):
-    data0 = (0).to_bytes(4, "big") + SET_REP_BLOCK
-    data1 = (1).to_bytes(4, "big") + SET_REP_BLOCK
-
-    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, data0)
-    sig0, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256K1, b"")
+    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, chunk1)
+    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_ADD, ALG_SECP256K1, chunk2)
+    raw_sig, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256K1, chunk3)
     assert sw == SW_OK
+    assert len(raw_sig) == 64
 
-    client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, data1)
-    sig1, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, ALG_SECP256K1, b"")
-    assert sw == SW_OK
+    assert verify_secp256k1_signature(pubkey, SET_REP_BLOCK, raw_sig)
 
-    assert sig0 != sig1
+

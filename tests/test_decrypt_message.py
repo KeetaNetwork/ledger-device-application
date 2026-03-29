@@ -83,9 +83,7 @@ def send_decrypt(client, index, ciphertext):
     while len(remaining) > 255:
         chunk = remaining[:255]
         remaining = remaining[255:]
-        _, sw = client.send_apdu(
-            CLA, INS_DECRYPT_MESSAGE, P1_ADD, ALG_SECP256K1, chunk
-        )
+        _, sw = client.send_apdu(CLA, INS_DECRYPT_MESSAGE, P1_ADD, ALG_SECP256K1, chunk)
         if sw != SW_OK:
             return b"", sw
 
