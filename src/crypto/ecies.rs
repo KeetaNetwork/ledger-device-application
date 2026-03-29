@@ -158,10 +158,10 @@ mod tests {
 		let pub_b = key_b.as_public_key();
 
 		let shared_ab = key_a.ecdh(&pub_b).unwrap();
-		let shared_ba = key_b.ecdh(&pub_a).unwrap();
+		let shared_b_a = key_b.ecdh(&pub_a).unwrap();
 
 		assert_eq!(shared_ab.len(), 32);
-		assert_eq!(shared_ab, shared_ba, "ECDH must be symmetric");
+		assert_eq!(shared_ab, shared_b_a, "ECDH must be symmetric");
 
 		let shared_ab_2 = key_a.ecdh(&pub_b).unwrap();
 		assert_eq!(shared_ab, shared_ab_2, "ECDH must be deterministic");

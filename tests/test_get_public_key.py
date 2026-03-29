@@ -6,11 +6,14 @@ ALG_ED25519 = 0x01
 ALG_SECP256R1 = 0x06
 
 
-@pytest.mark.parametrize("algorithm,expected_len,has_prefix", [
-    (ALG_SECP256K1, 33, True),
-    (ALG_ED25519, 32, False),
-    (ALG_SECP256R1, 33, True),
-])
+@pytest.mark.parametrize(
+    "algorithm,expected_len,has_prefix",
+    [
+        (ALG_SECP256K1, 33, True),
+        (ALG_ED25519, 32, False),
+        (ALG_SECP256R1, 33, True),
+    ],
+)
 def test_get_public_key(client, algorithm, expected_len, has_prefix):
     index = (0).to_bytes(4, "big")
     response, sw = client.send_apdu(CLA, INS_GET_PUBLIC_KEY, 0x00, algorithm, index)
@@ -20,12 +23,12 @@ def test_get_public_key(client, algorithm, expected_len, has_prefix):
     pubkey_len = response[0]
     assert pubkey_len == expected_len
 
-    pubkey = response[1:1 + pubkey_len]
+    pubkey = response[1 : 1 + pubkey_len]
     if has_prefix:
         assert pubkey[0] in (0x02, 0x03), f"Invalid prefix: 0x{pubkey[0]:02X}"
 
     address_len = response[1 + pubkey_len]
-    address = response[2 + pubkey_len:2 + pubkey_len + address_len]
+    address = response[2 + pubkey_len : 2 + pubkey_len + address_len]
     address_str = address.decode("utf-8")
 
     assert address_str.startswith("keeta_")

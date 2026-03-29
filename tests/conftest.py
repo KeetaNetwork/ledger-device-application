@@ -1,4 +1,5 @@
 """Speculos fixtures and APDU constants."""
+
 import os
 import socket
 import threading
@@ -51,7 +52,9 @@ class SpeculosClient:
             data += chunk
         return data
 
-    def send_apdu(self, cla: int, ins: int, p1: int, p2: int, data: bytes = b"") -> tuple[bytes, int]:
+    def send_apdu(
+        self, cla: int, ins: int, p1: int, p2: int, data: bytes = b""
+    ) -> tuple[bytes, int]:
         """Send APDU, return (response_data, status_word)."""
         if data:
             apdu = bytes([cla, ins, p1, p2, len(data)]) + data
@@ -135,8 +138,11 @@ class _ButtonApprover:
 
             text_lower = text.lower()
 
-            if ("app is ready" in text_lower or "quit app" in text_lower
-                    or "settings" in text_lower):
+            if (
+                "app is ready" in text_lower
+                or "quit app" in text_lower
+                or "settings" in text_lower
+            ):
                 time.sleep(0.2)
                 continue
 

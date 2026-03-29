@@ -1,8 +1,17 @@
 """Tests for SIGN_BLOCK (INS 0x02): streaming protocol with FIRST/ADD/LAST."""
-import pytest
+
 from conftest import (
-    CLA, INS_SIGN_BLOCK, SW_OK, SW_BAD_P1P2, SW_SDK_ERROR,
-    P1_FIRST, P1_ADD, P1_LAST, ALG_SECP256K1, ALG_ED25519, ALG_SECP256R1,
+    CLA,
+    INS_SIGN_BLOCK,
+    SW_OK,
+    SW_BAD_P1P2,
+    SW_SDK_ERROR,
+    P1_FIRST,
+    P1_ADD,
+    P1_LAST,
+    ALG_SECP256K1,
+    ALG_ED25519,
+    ALG_SECP256R1,
 )
 
 # V1 block with a single SetRep operation (212 bytes)
@@ -80,7 +89,9 @@ def test_sign_block_chunked(client, auto_approve):
     chunk2 = full_data[80:160]
     chunk3 = full_data[160:]
 
-    response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, chunk1)
+    response, sw = client.send_apdu(
+        CLA, INS_SIGN_BLOCK, P1_FIRST, ALG_SECP256K1, chunk1
+    )
     assert sw == SW_OK, f"FIRST failed: 0x{sw:04X}"
 
     response, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_ADD, ALG_SECP256K1, chunk2)

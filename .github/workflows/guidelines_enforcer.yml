@@ -1,4 +1,8 @@
-name: Ledger Guidelines Enforcer
+name: Ensure compliance with Ledger guidelines
+
+permissions:
+  contents: read
+  actions: write
 
 on:
   push:
@@ -8,56 +12,6 @@ on:
   workflow_dispatch:
 
 jobs:
-  guidelines:
-    name: Check Ledger Guidelines
-    runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup cargo-ledger
-        run: cargo ledger setup
-
-      - name: Build app for analysis
-        run: cargo ledger build nanosplus
-
-      - name: Check manifest
-        run: |
-          if [ ! -f "ledger_app.toml" ]; then
-            echo "ERROR: ledger_app.toml not found"
-            exit 1
-          fi
-
-          for field in name version; do
-            if ! grep -q "^$field" ledger_app.toml; then
-              echo "ERROR: Missing required field '$field' in ledger_app.toml"
-              exit 1
-            fi
-          done
-
-      - name: Check app size constraints
-        run: |
-          MAX_SIZE=1572864
-
-          APP_SIZE=$(stat -c%s target/nanosplus/release/keeta-ledger-app 2>/dev/null || echo "0")
-
-          if [ "$APP_SIZE" -gt "$MAX_SIZE" ]; then
-            exit 1
-          fi
-
-      - name: Check for dangerous patterns
-        run: |
-          if grep -r "use std::" src/ --include="*.rs" 2>/dev/null; then
-            exit 1
-          fi
-
-      - name: Verify icons exist
-        run: |
-          for dir in icons glyphs; do
-            if [ -d "$dir" ]; then
-              exit 0
-            fi
-          done
-          exit 1
+  guidelines_enforcer:
+    name: Guidelines Enforcer
+    uses: LedgerHQ/ledger-app-workflows/.github/workflows/reusable_guidelines_enforcer.yml@v1

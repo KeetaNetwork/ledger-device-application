@@ -1,4 +1,5 @@
 """Tests for PROVIDE_TOKEN (INS 0x04): token metadata with DER-encoded signature verification."""
+
 import pytest
 from conftest import CLA, INS_PROVIDE_TOKEN, SW_OK
 
@@ -47,12 +48,15 @@ def _build_token_data_inner(
     """Build DER-encoded TokenData SEQUENCE."""
     if token_address is None:
         token_address = bytes(TOKEN_ADDRESS_LEN)
-    return _der_tag_len(0x30, (
-        _der_utf8string(symbol)
-        + _der_octet_string(token_address)
-        + _der_integer(decimals)
-        + _der_integer(chain_id)
-    ))
+    return _der_tag_len(
+        0x30,
+        (
+            _der_utf8string(symbol)
+            + _der_octet_string(token_address)
+            + _der_integer(decimals)
+            + _der_integer(chain_id)
+        ),
+    )
 
 
 def _build_token_data(
@@ -77,7 +81,7 @@ def test_provide_token_empty_data(client):
 
 
 def test_provide_token_too_short(client):
-    _, sw = client.send_apdu(CLA, INS_PROVIDE_TOKEN, 0x00, 0x00, b"\x30\x03\x0C\x01X")
+    _, sw = client.send_apdu(CLA, INS_PROVIDE_TOKEN, 0x00, 0x00, b"\x30\x03\x0c\x01X")
     assert sw != SW_OK, f"Expected error, got 0x{sw:04X}"
 
 

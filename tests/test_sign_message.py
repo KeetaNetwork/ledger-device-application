@@ -1,8 +1,16 @@
 """Tests for SIGN_MESSAGE (INS 0x03): streaming protocol with FIRST/ADD/LAST."""
-import pytest
+
 from conftest import (
-    CLA, INS_SIGN_MESSAGE, SW_OK, SW_BAD_P1P2, SW_SDK_ERROR,
-    P1_FIRST, P1_ADD, P1_LAST, ALG_SECP256K1, ALG_ED25519,
+    CLA,
+    INS_SIGN_MESSAGE,
+    SW_OK,
+    SW_BAD_P1P2,
+    SW_SDK_ERROR,
+    P1_FIRST,
+    P1_ADD,
+    P1_LAST,
+    ALG_SECP256K1,
+    ALG_ED25519,
 )
 
 
@@ -53,7 +61,9 @@ def test_sign_message_short(client, auto_approve):
     index = (0).to_bytes(4, "big")
     data = index + b"Hello, Ledger!"
 
-    response, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, data)
+    response, sw = client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, data
+    )
     assert sw == SW_OK, f"FIRST failed: 0x{sw:04X}"
 
     response, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, b"")
@@ -70,13 +80,19 @@ def test_sign_message_chunked(client, auto_approve):
     chunk2 = data[20:50]
     chunk3 = data[50:]
 
-    response, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, chunk1)
+    response, sw = client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, chunk1
+    )
     assert sw == SW_OK, f"FIRST failed: 0x{sw:04X}"
 
-    response, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_ADD, ALG_SECP256K1, chunk2)
+    response, sw = client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_ADD, ALG_SECP256K1, chunk2
+    )
     assert sw == SW_OK, f"ADD failed: 0x{sw:04X}"
 
-    response, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, chunk3)
+    response, sw = client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, chunk3
+    )
     assert sw == SW_OK, f"LAST failed: 0x{sw:04X}"
     assert len(response) == 64
 
@@ -109,11 +125,15 @@ def test_sign_message_deterministic(client, auto_approve):
 def test_sign_message_different_messages(client, auto_approve):
     index = (0).to_bytes(4, "big")
 
-    client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index + b"message A")
+    client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index + b"message A"
+    )
     sig_a, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, b"")
     assert sw == SW_OK
 
-    client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index + b"message B")
+    client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index + b"message B"
+    )
     sig_b, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, b"")
     assert sw == SW_OK
 

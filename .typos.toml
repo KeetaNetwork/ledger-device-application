@@ -1,0 +1,9 @@
+[default.extend-words]
+keeta = "keeta"
+ba = "ba"
+
+[files]
+extend-exclude = [
+    "Cargo.lock",
+    "target/",
+]
