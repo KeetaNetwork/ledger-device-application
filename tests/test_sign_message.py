@@ -77,7 +77,7 @@ def test_sign_message_invalid_p1(client):
     assert sw in (SW_BAD_P1P2, SW_SDK_ERROR)
 
 
-def test_sign_message_secp256k1_verify(client, auto_approve):
+def test_sign_message_secp256k1_verify(client, enable_blind_signing, auto_approve):
     """Sign a message and verify the signature against the device's public key."""
     message = b"Hello, Ledger!"
     pubkey = get_pubkey(client, 0, ALG_SECP256K1)
@@ -87,7 +87,7 @@ def test_sign_message_secp256k1_verify(client, auto_approve):
     assert verify_secp256k1_signature(pubkey, message, raw_sig)
 
 
-def test_sign_message_ed25519(client, auto_approve):
+def test_sign_message_ed25519(client, enable_blind_signing, auto_approve):
     """Sign a message with Ed25519 and verify response length and determinism."""
     message = b"Ed25519 test"
     sig1 = sign_message(client, 0, ALG_ED25519, message)
@@ -97,7 +97,7 @@ def test_sign_message_ed25519(client, auto_approve):
     assert sig1 == sig2, "Ed25519 signatures must be deterministic"
 
 
-def test_sign_message_chunked_verify(client, auto_approve):
+def test_sign_message_chunked_verify(client, enable_blind_signing, auto_approve):
     """Chunked message signing produces a valid signature."""
     message = b"This message is split across multiple APDUs for chunked transfer."
     pubkey = get_pubkey(client, 0, ALG_SECP256K1)

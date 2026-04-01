@@ -147,12 +147,53 @@ class _ButtonApprover:
                 time.sleep(0.2)
                 continue
 
+            # Accept blind signing warning (both buttons to acknowledge risk)
+            if "blind signing" in text_lower or "accept risk" in text_lower:
+                self._press_button("both")
+                time.sleep(0.5)
+                continue
+
             if "confirm" in text_lower or "approve" in text_lower:
                 self._press_button("both")
                 time.sleep(0.5)
             else:
                 self._press_button("right")
                 time.sleep(0.3)
+
+
+def _enable_blind_signing(api_url):
+    """Toggle blind signing on via settings menu (nanox NBGL).
+
+    Home → right(App settings) → both(enter) → both(toggle on) →
+    right(Back) → both(App settings) → left(Home).
+    """
+    import time
+
+    def press(button):
+        requests.post(
+            f"{api_url}/button/{button}",
+            json={"action": "press-and-release"},
+            timeout=2,
+        )
+
+    press("right");  time.sleep(0.3)   # "App settings"
+    press("both");   time.sleep(0.3)   # Enter settings
+    press("both");   time.sleep(0.3)   # Toggle blind signing on
+    press("right");  time.sleep(0.3)   # "Back"
+    press("both");   time.sleep(0.3)   # Back to "App settings"
+    press("left");   time.sleep(0.3)   # Back to home
+
+
+_blind_signing_enabled = False
+
+
+@pytest.fixture
+def enable_blind_signing(api_url):
+    """Enable blind signing in app settings (once per session)."""
+    global _blind_signing_enabled
+    if not _blind_signing_enabled:
+        _enable_blind_signing(api_url)
+        _blind_signing_enabled = True
 
 
 @pytest.fixture
