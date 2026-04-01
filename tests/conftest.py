@@ -176,12 +176,10 @@ def _enable_blind_signing(api_url):
             timeout=2,
         )
 
-    press("right");  time.sleep(0.3)   # "App settings"
-    press("both");   time.sleep(0.3)   # Enter settings
-    press("both");   time.sleep(0.3)   # Toggle blind signing on
-    press("right");  time.sleep(0.3)   # "Back"
-    press("both");   time.sleep(0.3)   # Back to "App settings"
-    press("left");   time.sleep(0.3)   # Back to home
+    # right(App settings) → both(enter) → both(toggle) → right(Back) → both(exit) → left(home)
+    for button in ["right", "both", "both", "right", "both", "left"]:
+        press(button)
+        time.sleep(0.3)
 
 
 _blind_signing_enabled = False
