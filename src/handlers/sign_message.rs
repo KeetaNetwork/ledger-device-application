@@ -263,10 +263,20 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 			None
 		};
 
-	// Show review screen
-	// Clear signing when message is displayable, blind signing otherwise
+	// Sign message has no domain-separation prefix, so any payload could be
+	// a transaction or block. Always require blind signing to protect users.
+	if !is_blind_signing_enabled() {
+		use ledger_device_sdk::nbgl::NbglStatus;
+		NbglStatus::new()
+			.text("Blind signing must be\nenabled in Settings")
+			.show(false);
+		return Ok(false);
+	}
+
+	// Show review screen with message preview when available
 	let approved = if let Some(msg) = message_preview {
 		NbglReview::new()
+			.blind()
 			.titles("Review", "Sign Message", "Confirm signing?")
 			.show(&[
 				Field { name: "Account", value: signer_str },
@@ -274,16 +284,6 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 				Field { name: "Size", value: size_str },
 			])
 	} else {
-		// Check if blind signing is enabled in settings
-		if !is_blind_signing_enabled() {
-			// Blind signing is disabled - show error and reject
-			use ledger_device_sdk::nbgl::NbglStatus;
-			NbglStatus::new()
-				.text("Blind signing must be\nenabled in Settings")
-				.show(false);
-			return Ok(false);
-		}
-
 		NbglReview::new()
 			.blind()
 			.titles("Review", "Sign Message", "Confirm signing?")
