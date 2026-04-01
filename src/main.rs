@@ -111,8 +111,8 @@ mod device {
 
 			// Skip home screen during streaming phases (FIRST/ADD) so the app
 			// stays ready for the next APDU without blocking on UX events.
-			let is_streaming_phase = matches!(ins, Ins::SignBlock | Ins::SignMessage | Ins::DecryptMessage)
-				&& (p1 == 0x00 || p1 == 0x01);
+			let is_streaming_phase =
+				matches!(ins, Ins::SignBlock | Ins::SignMessage | Ins::DecryptMessage) && (p1 == 0x00 || p1 == 0x01);
 			if !is_streaming_phase {
 				home.show_and_return();
 			}
