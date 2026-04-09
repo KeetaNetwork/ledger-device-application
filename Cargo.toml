@@ -1,0 +1,58 @@
+[package]
+name = "keeta-ledger-app"
+version = "0.1.0"
+edition = "2021"
+license-file = "LICENSE"
+authors = ["Keeta Network"]
+description = "Keeta Network application for Ledger hardware wallets"
+
+[package.metadata.ledger]
+curve = ["secp256k1", "ed25519", "secp256r1"]
+flags = "0"
+path = ["44'/8887'"]
+name = "Keeta"
+
+[package.metadata.ledger.nanosplus]
+icon = "icons/keeta_14x14.png"
+
+[package.metadata.ledger.nanox]
+icon = "icons/keeta_14x14.png"
+
+[package.metadata.ledger.stax]
+icon = "icons/keeta_32x32.png"
+
+[package.metadata.ledger.flex]
+icon = "icons/keeta_40x40.png"
+
+[features]
+default = ["device"]
+device = ["dep:ledger_device_sdk", "dep:include_gif"]
+
+[dependencies]
+ledger_device_sdk = { version = "1.*", optional = true, features = ["nano_nbgl", "sys"] }
+include_gif = { version = "1.2", optional = true }
+sha3 = { version = "0.10", default-features = false }
+sha2 = { version = "0.10", default-features = false }
+der = { version = "0.7", default-features = false }
+aes = { version = "0.8", default-features = false }
+ctr = { version = "0.9", default-features = false }
+keetanetwork-block = { git = "https://github.com/KeetaNetwork/node-rs", branch = "feat/block", default-features = false }
+base32ct = { version = "0.2", default-features = false }
+base64ct = { version = "1.8", default-features = false }
+zeroize = { version = "1", default-features = false }
+
+[dev-dependencies]
+hex-literal = "0.4"
+keetanetwork-crypto = { git = "https://github.com/KeetaNetwork/node-rs", branch = "feat/block", default-features = false, features = ["encryption"] }
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = [
+    'cfg(target_os, values("stax", "flex", "nanosplus", "nanox"))',
+]
+
+[profile.release]
+opt-level = "s"
+lto = false
+panic = "abort"
+codegen-units = 1

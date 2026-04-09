@@ -1,0 +1,18 @@
+name: Ensure compliance with Ledger guidelines
+
+permissions:
+  contents: read
+  actions: write
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  guidelines_enforcer:
+    name: Guidelines Enforcer
+    if: github.repository_visibility == 'public'
+    uses: LedgerHQ/ledger-app-workflows/.github/workflows/reusable_guidelines_enforcer.yml@v1

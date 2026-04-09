@@ -1,0 +1,30 @@
+name: Python Tests Lint
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  lint-python:
+    name: Lint Python Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Run ruff check
+        run: ruff check tests/ --exclude tests/snapshots
+
+      - name: Run ruff format check
+        run: ruff format --check tests/ --exclude tests/snapshots

@@ -1,0 +1,51 @@
+//! Curve parameters and algorithm definitions.
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[repr(u8)]
+pub enum Algorithm {
+	#[default]
+	Secp256k1 = 0x00,
+	Ed25519 = 0x01,
+	Secp256r1 = 0x06,
+}
+
+impl TryFrom<u8> for Algorithm {
+	type Error = ();
+
+	fn try_from(value: u8) -> Result<Self, Self::Error> {
+		match value {
+			0x00 => Ok(Algorithm::Secp256k1),
+			0x01 => Ok(Algorithm::Ed25519),
+			0x06 => Ok(Algorithm::Secp256r1),
+			_ => Err(()),
+		}
+	}
+}
+
+impl Algorithm {
+	/// Determine algorithm from public key prefix byte.
+	/// Keeta public keys are prefixed with the algorithm type byte.
+	/// Falls back to Secp256k1 for unknown prefixes.
+	pub fn from_pubkey_prefix(pubkey: &[u8]) -> Self {
+		if pubkey.is_empty() {
+			return Algorithm::Secp256k1;
+		}
+		match pubkey[0] {
+			0x00 => Algorithm::Secp256k1,
+			0x01 => Algorithm::Ed25519,
+			0x06 => Algorithm::Secp256r1,
+			_ => Algorithm::Secp256k1,
+		}
+	}
+}
+
+// Curve orders (n)
+pub const SECP256K1_ORDER: [u8; 32] = [
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0xBA, 0xAE, 0xDC,
+	0xE6, 0xAF, 0x48, 0xA0, 0x3B, 0xBF, 0xD2, 0x5E, 0x8C, 0xD0, 0x36, 0x41, 0x41,
+];
+
+pub const SECP256R1_ORDER: [u8; 32] = [
+	0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xBC, 0xE6, 0xFA,
+	0xAD, 0xA7, 0x17, 0x9E, 0x84, 0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63, 0x25, 0x51,
+];
