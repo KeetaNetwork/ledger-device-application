@@ -193,7 +193,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 			.text("Cannot sign\n32-byte messages")
 			.show(false);
 		cleanup();
-		return Err(Reply(0x6985));
+		return Err(Reply(0x6A80));
 	}
 
 	let algorithm = ctx.algorithm;

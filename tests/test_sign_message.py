@@ -9,7 +9,7 @@ from conftest import (
     SW_OK,
     SW_BAD_P1P2,
     SW_SDK_ERROR,
-    SW_USER_CANCELLED,
+    SW_INCORRECT_DATA,
     P1_FIRST,
     P1_ADD,
     P1_LAST,
@@ -128,7 +128,7 @@ def test_sign_message_rejects_32_bytes(client, enable_blind_signing, auto_approv
     assert sw == SW_OK
 
     _, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, b"")
-    assert sw == SW_USER_CANCELLED
+    assert sw == SW_INCORRECT_DATA
 
 
 def test_sign_message_allows_31_and_33_bytes(
