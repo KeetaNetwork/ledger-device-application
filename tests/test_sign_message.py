@@ -131,7 +131,9 @@ def test_sign_message_rejects_32_bytes(client, enable_blind_signing, auto_approv
     assert sw == SW_USER_CANCELLED
 
 
-def test_sign_message_allows_31_and_33_bytes(client, enable_blind_signing, auto_approve):
+def test_sign_message_allows_31_and_33_bytes(
+    client, enable_blind_signing, auto_approve
+):
     """Messages of 31 or 33 bytes are allowed (only exactly 32 is rejected)."""
     pubkey = get_pubkey(client, 0, ALG_SECP256K1)
 
