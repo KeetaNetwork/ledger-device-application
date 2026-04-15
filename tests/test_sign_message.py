@@ -1,6 +1,5 @@
 """Tests for SIGN_MESSAGE (INS 0x03): verify signature content."""
 
-import base64
 import hashlib
 
 from conftest import (
@@ -118,40 +117,26 @@ def test_sign_message_chunked_verify(client, enable_blind_signing, auto_approve)
     assert verify_secp256k1_signature(pubkey, message, raw_sig)
 
 
-def test_sign_message_rejects_block_payload(client):
-    """Sign message rejects payloads matching Keeta block DER shape."""
+def test_sign_message_rejects_32_bytes(client, enable_blind_signing, auto_approve):
+    """32-byte messages are rejected to prevent signing a block hash."""
     index_bytes = (0).to_bytes(4, "big")
+    hash_data = b"\xab" * 32
 
-    # Real V1 block: SetRep operation
-    v1_block = bytes.fromhex(
-        "3081d2020100020253820500181332303236303131363139343334372e373430"
-        "5a04220002b6164ed249d17be9e805a342669b3888883b4f2b7e758612804dbf"
-        "be6653eb3d05000420614a2f8d130983c1811e8e88482f915e0455cdbb0f2c67"
-        "e8eb5f13f10f2ffcb23028a126302404220003565af39d790ef8c12d48831ec5"
-        "b3f78aa26b88cb2009020d895017d7022e527d8c02015f300e300c04220002b6"
-        "164ed249d17be9e805a342669b3888883b4f2b7e758612804dbfbe6653eb3d04"
-        "20ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-    )
     _, sw = client.send_apdu(
-        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index_bytes + v1_block
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index_bytes + hash_data
     )
+    assert sw == SW_OK
+
+    _, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, b"")
     assert sw == SW_USER_CANCELLED
 
-    # Real V2 block: from node test suite (blockInvalidIdempotentBinary)
-    v2_block = base64.b64decode(
-        "oYIBrjCCAaoCAQAEPAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
-        "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEYETIWMJYWMZEY"
-        "MTQ1MDE4LjA5N1oCAQAEIgACFXqw6xNUTxWDY1z42y7TH+nQKSBuFgEA"
-        "OS7JEojWU6gFAAQgQ6N082n3pMdYr0DiLOGWb76CwT3TdtM2pT48kaO+"
-        "CgUwgcSgTDBKBCIAAka5hR35AZpPKxawNnrb4dDAnjf4QWOmFzR55Evp"
-        "TdyOAgEKBCEDwWEdNdsf5wzEkldMmcvKvOfaG8ZwZjo6clSgCSHkQeCg"
-        "TDBKBCIAAm0WVEI38SkTLRayG284cgEJ4exDY8fLxqsGtQ+THC2cAgEU"
-        "BCEDwWEdNdsf5wzEkldMmcvKvOfaG8ZwZjo6clSgCSHkQeChJjAkBCIA"
-        "Am0WVEI38SkTLRayG284cgEJ4exDY8fLxqsGtQ+THC2cBEAtWLxZj/h9"
-        "hppCOnIAAxY6B38gBLEMVoIm/3MXdEJ9pkWMkoz37mpUGAX141f2HkJi"
-        "btLw98jKxb4rn5bNw+QI"
-    )
-    _, sw = client.send_apdu(
-        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index_bytes + v2_block[:200]
-    )
-    assert sw == SW_USER_CANCELLED
+
+def test_sign_message_allows_31_and_33_bytes(client, enable_blind_signing, auto_approve):
+    """Messages of 31 or 33 bytes are allowed (only exactly 32 is rejected)."""
+    pubkey = get_pubkey(client, 0, ALG_SECP256K1)
+
+    for length in (31, 33):
+        message = b"\xab" * length
+        raw_sig = sign_message(client, 0, ALG_SECP256K1, message)
+        assert len(raw_sig) == 64
+        assert verify_secp256k1_signature(pubkey, message, raw_sig)

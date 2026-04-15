@@ -14,7 +14,6 @@
 use super::common::{derive_signer_address, format_bytes, get_signer_address_str, sign_hash, SignPhase};
 use crate::crypto::{der_to_raw_signature, derive_keeta_seed, derive_private_key, parse_index, Algorithm, Sha3Hasher};
 use crate::settings::is_blind_signing_enabled;
-use der::{Header, Reader, SliceReader};
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
 use ledger_device_sdk::nbgl::{Field, NbglReview, NbglStatus};
 
@@ -84,6 +83,12 @@ fn get_hasher() -> &'static mut Option<Sha3Hasher> {
 	unsafe { &mut *(&raw mut MSG_HASHER) }
 }
 
+/// Clean up the signing context and hasher
+fn cleanup() {
+	get_ctx().reset();
+	*get_hasher() = None;
+}
+
 pub fn handler_sign_message(comm: &mut Comm) -> Result<(), Reply> {
 	let header = comm.get_apdu_metadata();
 	let p1 = header.p1;
@@ -96,62 +101,6 @@ pub fn handler_sign_message(comm: &mut Comm) -> Result<(), Reply> {
 		SignPhase::First => handle_first(comm.get_data()?, algorithm),
 		SignPhase::Add => handle_add(comm.get_data()?),
 		SignPhase::Last => handle_last(comm),
-	}
-}
-
-/// Detect whether data has the DER shape of a Keeta block.
-/// V1: SEQUENCE > INTEGER(value=0, version marker) > INTEGER(network).
-/// V2: [1] EXPLICIT > SEQUENCE > INTEGER(network).
-fn is_block(data: &[u8]) -> bool {
-	if data.len() < 8 {
-		return false;
-	}
-	let mut reader = match SliceReader::new(data) {
-		Ok(r) => r,
-		Err(_) => return false,
-	};
-	let outer = match Header::decode(&mut reader) {
-		Ok(h) => h,
-		Err(_) => return false,
-	};
-	let outer_tag: u8 = outer.tag.into();
-	match outer_tag {
-		// V1: SEQUENCE > INTEGER(value=0) > INTEGER
-		0x30 => {
-			let first = match Header::decode(&mut reader) {
-				Ok(h) => h,
-				Err(_) => return false,
-			};
-			if u8::from(first.tag) != 0x02 {
-				return false;
-			}
-			let version = match reader.read_slice(first.length) {
-				Ok(v) => v,
-				Err(_) => return false,
-			};
-			if version.len() != 1 || version[0] != 0x00 {
-				return false;
-			}
-			match Header::decode(&mut reader) {
-				Ok(h) => u8::from(h.tag) == 0x02,
-				Err(_) => false,
-			}
-		}
-		// V2: [1] EXPLICIT > SEQUENCE > INTEGER
-		0xA1 => {
-			let inner = match Header::decode(&mut reader) {
-				Ok(h) => h,
-				Err(_) => return false,
-			};
-			if u8::from(inner.tag) != 0x30 {
-				return false;
-			}
-			match Header::decode(&mut reader) {
-				Ok(h) => u8::from(h.tag) == 0x02,
-				Err(_) => false,
-			}
-		}
-		_ => false,
 	}
 }
 
@@ -177,18 +126,6 @@ fn handle_first(data: &[u8], algorithm: Algorithm) -> Result<(), Reply> {
 
 	// Get message data (after index)
 	let msg_data = &data[4..];
-
-	if is_block(msg_data) {
-		NbglStatus::new()
-			.text("Use Sign Block for\nblock operations")
-			.show(false);
-
-		ctx.reset();
-
-		*get_hasher() = None;
-
-		return Err(Reply(0x6985));
-	}
 
 	// Store beginning for display
 	let copy_len = msg_data.len().min(MAX_DISPLAY_LEN);
@@ -250,13 +187,21 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 		ctx.display_len += copy_len;
 	}
 
+	// Reject 32-byte messages to prevent signing a block hash
+	if ctx.bytes_received == 32 {
+		NbglStatus::new()
+			.text("Cannot sign\n32-byte messages")
+			.show(false);
+		cleanup();
+		return Err(Reply(0x6985));
+	}
+
 	let algorithm = ctx.algorithm;
 	let index = ctx.index;
 
 	// Show confirmation screen
 	if !show_signing_confirmation(ctx)? {
-		ctx.reset();
-		*get_hasher() = None;
+		cleanup();
 		return Err(StatusWords::UserCancelled.into());
 	}
 
@@ -264,51 +209,38 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 	let hash = match get_hasher().take() {
 		Some(hasher) => hasher.finalize(),
 		None => {
-			ctx.reset();
-			return Err(Reply(0x6985)); // Conditions not satisfied
+			cleanup();
+			return Err(Reply(0x6985));
 		}
 	};
 
-	// Helper to clean up on error
-	let cleanup_and_fail = || {
-		get_ctx().reset();
-		*get_hasher() = None;
-	};
-
-	// Derive private key
 	let seed = derive_keeta_seed().map_err(|e| {
-		cleanup_and_fail();
+		cleanup();
 		e
 	})?;
 	let private_key = derive_private_key(&seed, index, algorithm).map_err(|_| {
-		cleanup_and_fail();
+		cleanup();
 		StatusWords::Unknown
 	})?;
 
-	// Sign the hash
 	let (signature, sig_len) = sign_hash(&hash, &*private_key, algorithm).map_err(|e| {
-		cleanup_and_fail();
+		cleanup();
 		e
 	})?;
 
-	// Convert to raw format
-	// Ed25519 is already raw 64 bytes, ECDSA needs DER-to-raw conversion
 	let raw_sig = if algorithm == Algorithm::Ed25519 {
 		let mut raw = [0u8; 64];
 		raw.copy_from_slice(&signature[..64]);
 		raw
 	} else {
 		der_to_raw_signature(&signature, sig_len).map_err(|_| {
-			cleanup_and_fail();
+			cleanup();
 			StatusWords::Unknown
 		})?
 	};
 
-	// Build response: raw signature (64 bytes)
 	comm.append(&raw_sig);
-
-	// Clean up
-	ctx.reset();
+	cleanup();
 
 	Ok(())
 }
@@ -332,10 +264,7 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 			None
 		};
 
-	// Sign message has no domain-separation prefix, so any payload could be
-	// a transaction or block. Always require blind signing to protect users.
 	if !is_blind_signing_enabled() {
-		use ledger_device_sdk::nbgl::NbglStatus;
 		NbglStatus::new()
 			.text("Blind signing must be\nenabled in Settings")
 			.show(false);
