@@ -1,5 +1,6 @@
 """Tests for SIGN_MESSAGE (INS 0x03): verify signature content."""
 
+import base64
 import hashlib
 
 from conftest import (
@@ -9,6 +10,7 @@ from conftest import (
     SW_OK,
     SW_BAD_P1P2,
     SW_SDK_ERROR,
+    SW_USER_CANCELLED,
     P1_FIRST,
     P1_ADD,
     P1_LAST,
@@ -114,3 +116,42 @@ def test_sign_message_chunked_verify(client, enable_blind_signing, auto_approve)
     assert sw == SW_OK
 
     assert verify_secp256k1_signature(pubkey, message, raw_sig)
+
+
+def test_sign_message_rejects_block_payload(client):
+    """Sign message rejects payloads matching Keeta block DER shape."""
+    index_bytes = (0).to_bytes(4, "big")
+
+    # Real V1 block: SetRep operation
+    v1_block = bytes.fromhex(
+        "3081d2020100020253820500181332303236303131363139343334372e373430"
+        "5a04220002b6164ed249d17be9e805a342669b3888883b4f2b7e758612804dbf"
+        "be6653eb3d05000420614a2f8d130983c1811e8e88482f915e0455cdbb0f2c67"
+        "e8eb5f13f10f2ffcb23028a126302404220003565af39d790ef8c12d48831ec5"
+        "b3f78aa26b88cb2009020d895017d7022e527d8c02015f300e300c04220002b6"
+        "164ed249d17be9e805a342669b3888883b4f2b7e758612804dbfbe6653eb3d04"
+        "20ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    )
+    _, sw = client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index_bytes + v1_block
+    )
+    assert sw == SW_USER_CANCELLED
+
+    # Real V2 block: from node test suite (blockInvalidIdempotentBinary)
+    v2_block = base64.b64decode(
+        "oYIBrjCCAaoCAQAEPAEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEB"
+        "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEYETIWMJYWMZEY"
+        "MTQ1MDE4LjA5N1oCAQAEIgACFXqw6xNUTxWDY1z42y7TH+nQKSBuFgEA"
+        "OS7JEojWU6gFAAQgQ6N082n3pMdYr0DiLOGWb76CwT3TdtM2pT48kaO+"
+        "CgUwgcSgTDBKBCIAAka5hR35AZpPKxawNnrb4dDAnjf4QWOmFzR55Evp"
+        "TdyOAgEKBCEDwWEdNdsf5wzEkldMmcvKvOfaG8ZwZjo6clSgCSHkQeCg"
+        "TDBKBCIAAm0WVEI38SkTLRayG284cgEJ4exDY8fLxqsGtQ+THC2cAgEU"
+        "BCEDwWEdNdsf5wzEkldMmcvKvOfaG8ZwZjo6clSgCSHkQeChJjAkBCIA"
+        "Am0WVEI38SkTLRayG284cgEJ4exDY8fLxqsGtQ+THC2cBEAtWLxZj/h9"
+        "hppCOnIAAxY6B38gBLEMVoIm/3MXdEJ9pkWMkoz37mpUGAX141f2HkJi"
+        "btLw98jKxb4rn5bNw+QI"
+    )
+    _, sw = client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index_bytes + v2_block[:200]
+    )
+    assert sw == SW_USER_CANCELLED
