@@ -15,7 +15,7 @@ use super::common::{derive_signer_address, format_bytes, get_signer_address_str,
 use crate::crypto::{der_to_raw_signature, derive_keeta_seed, derive_private_key, parse_index, Algorithm, Sha3Hasher};
 use crate::settings::is_blind_signing_enabled;
 use ledger_device_sdk::io::{Comm, Reply, StatusWords};
-use ledger_device_sdk::nbgl::{Field, NbglReview};
+use ledger_device_sdk::nbgl::{Field, NbglReview, NbglStatus};
 
 /// Maximum message length to buffer for display (NBGL handles pagination automatically)
 /// Messages larger than this trigger blind signing
@@ -81,6 +81,12 @@ fn get_ctx() -> &'static mut SignMessageContext {
 /// Get mutable reference to hasher
 fn get_hasher() -> &'static mut Option<Sha3Hasher> {
 	unsafe { &mut *(&raw mut MSG_HASHER) }
+}
+
+/// Clean up the signing context and hasher
+fn cleanup() {
+	get_ctx().reset();
+	*get_hasher() = None;
 }
 
 pub fn handler_sign_message(comm: &mut Comm) -> Result<(), Reply> {
@@ -181,13 +187,21 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 		ctx.display_len += copy_len;
 	}
 
+	// Reject 32-byte messages to prevent signing a block hash
+	if ctx.bytes_received == 32 {
+		NbglStatus::new()
+			.text("Cannot sign\n32-byte messages")
+			.show(false);
+		cleanup();
+		return Err(Reply(0x6A80));
+	}
+
 	let algorithm = ctx.algorithm;
 	let index = ctx.index;
 
 	// Show confirmation screen
 	if !show_signing_confirmation(ctx)? {
-		ctx.reset();
-		*get_hasher() = None;
+		cleanup();
 		return Err(StatusWords::UserCancelled.into());
 	}
 
@@ -195,51 +209,38 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 	let hash = match get_hasher().take() {
 		Some(hasher) => hasher.finalize(),
 		None => {
-			ctx.reset();
-			return Err(Reply(0x6985)); // Conditions not satisfied
+			cleanup();
+			return Err(Reply(0x6985));
 		}
 	};
 
-	// Helper to clean up on error
-	let cleanup_and_fail = || {
-		get_ctx().reset();
-		*get_hasher() = None;
-	};
-
-	// Derive private key
 	let seed = derive_keeta_seed().map_err(|e| {
-		cleanup_and_fail();
+		cleanup();
 		e
 	})?;
 	let private_key = derive_private_key(&seed, index, algorithm).map_err(|_| {
-		cleanup_and_fail();
+		cleanup();
 		StatusWords::Unknown
 	})?;
 
-	// Sign the hash
 	let (signature, sig_len) = sign_hash(&hash, &*private_key, algorithm).map_err(|e| {
-		cleanup_and_fail();
+		cleanup();
 		e
 	})?;
 
-	// Convert to raw format
-	// Ed25519 is already raw 64 bytes, ECDSA needs DER-to-raw conversion
 	let raw_sig = if algorithm == Algorithm::Ed25519 {
 		let mut raw = [0u8; 64];
 		raw.copy_from_slice(&signature[..64]);
 		raw
 	} else {
 		der_to_raw_signature(&signature, sig_len).map_err(|_| {
-			cleanup_and_fail();
+			cleanup();
 			StatusWords::Unknown
 		})?
 	};
 
-	// Build response: raw signature (64 bytes)
 	comm.append(&raw_sig);
-
-	// Clean up
-	ctx.reset();
+	cleanup();
 
 	Ok(())
 }
@@ -263,10 +264,7 @@ fn show_signing_confirmation(ctx: &SignMessageContext) -> Result<bool, Reply> {
 			None
 		};
 
-	// Sign message has no domain-separation prefix, so any payload could be
-	// a transaction or block. Always require blind signing to protect users.
 	if !is_blind_signing_enabled() {
-		use ledger_device_sdk::nbgl::NbglStatus;
 		NbglStatus::new()
 			.text("Blind signing must be\nenabled in Settings")
 			.show(false);

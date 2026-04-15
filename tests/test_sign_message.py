@@ -9,6 +9,7 @@ from conftest import (
     SW_OK,
     SW_BAD_P1P2,
     SW_SDK_ERROR,
+    SW_INCORRECT_DATA,
     P1_FIRST,
     P1_ADD,
     P1_LAST,
@@ -114,3 +115,30 @@ def test_sign_message_chunked_verify(client, enable_blind_signing, auto_approve)
     assert sw == SW_OK
 
     assert verify_secp256k1_signature(pubkey, message, raw_sig)
+
+
+def test_sign_message_rejects_32_bytes(client, enable_blind_signing, auto_approve):
+    """32-byte messages are rejected to prevent signing a block hash."""
+    index_bytes = (0).to_bytes(4, "big")
+    hash_data = b"\xab" * 32
+
+    _, sw = client.send_apdu(
+        CLA, INS_SIGN_MESSAGE, P1_FIRST, ALG_SECP256K1, index_bytes + hash_data
+    )
+    assert sw == SW_OK
+
+    _, sw = client.send_apdu(CLA, INS_SIGN_MESSAGE, P1_LAST, ALG_SECP256K1, b"")
+    assert sw == SW_INCORRECT_DATA
+
+
+def test_sign_message_allows_31_and_33_bytes(
+    client, enable_blind_signing, auto_approve
+):
+    """Messages of 31 or 33 bytes are allowed (only exactly 32 is rejected)."""
+    pubkey = get_pubkey(client, 0, ALG_SECP256K1)
+
+    for length in (31, 33):
+        message = b"\xab" * length
+        raw_sig = sign_message(client, 0, ALG_SECP256K1, message)
+        assert len(raw_sig) == 64
+        assert verify_secp256k1_signature(pubkey, message, raw_sig)
