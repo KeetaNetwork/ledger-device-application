@@ -6,6 +6,6 @@
 		"node": "20.18.0"
 	},
 	"devDependencies": {
-		"@keetanetwork/keetanet-node": "0.16.1"
+		"@keetanetwork/keetanet-client": "0.16.1"
 	}
 }

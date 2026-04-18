@@ -27,12 +27,11 @@ function die(msg) {
 
 function loadKeetaNet() {
 	try {
-		const accountMod = require('@keetanetwork/keetanet-node/dist/lib/account');
-		const blockMod = require('@keetanetwork/keetanet-node/dist/lib/block');
-		return({ accountMod, blockMod });
+		const { lib } = require('@keetanetwork/keetanet-client');
+		return(lib);
 	} catch (err) {
 		die(
-			`could not load @keetanetwork/keetanet-node: ${err.message}\n` +
+			`could not load @keetanetwork/keetanet-client: ${err.message}\n` +
 			`run 'npm install' in tests/fixtures/`
 		);
 	}
@@ -44,9 +43,9 @@ function assertPubkey(hex) {
 	}
 }
 
-function setup(accountMod, blockMod, signerPubkeyHex) {
-	const { Account } = accountMod;
-	const { BlockBuilder } = blockMod;
+function setup(lib, signerPubkeyHex) {
+	const Account = lib.Account;
+	const BlockBuilder = lib.Block.Builder;
 	const { AccountKeyAlgorithm } = Account;
 
 	const account_1 = Account.fromECDSASECP256K1PublicKey(signerPubkeyHex);
@@ -93,8 +92,8 @@ async function cmdBuild(argv) {
 
 	assertPubkey(pubkeyHex);
 
-	const { accountMod, blockMod } = loadKeetaNet();
-	const { block_1 } = setup(accountMod, blockMod, pubkeyHex);
+	const lib = loadKeetaNet();
+	const { block_1 } = setup(lib, pubkeyHex);
 	const unsigned = await block_1.getUnsignedBlock();
 
 	const unsignedBytes = Buffer.from(unsigned.toBytes(false));
@@ -122,8 +121,8 @@ async function cmdVerify(argv) {
 		die('verify: signature must be 128 hex chars (64 bytes raw r||s)');
 	}
 
-	const { accountMod } = loadKeetaNet();
-	const signer = accountMod.Account.fromECDSASECP256K1PublicKey(pubkeyHex);
+	const lib = loadKeetaNet();
+	const signer = lib.Account.fromECDSASECP256K1PublicKey(pubkeyHex);
 	const blockHash = Buffer.from(blockHashHex, 'hex');
 	const signature = Buffer.from(signatureHex, 'hex');
 
