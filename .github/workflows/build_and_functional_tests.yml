@@ -52,21 +52,53 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          path: ledger-device-application
+
+      - name: Checkout Keeta node project
+        uses: actions/checkout@v4
+        with:
+          repository: KeetaNetwork/node
+          path: node
 
       - name: Download app binary
         uses: actions/download-artifact@v4
         with:
           name: keeta-ledger-app-${{ matrix.device }}
-          path: target/${{ matrix.device }}/release/
+          path: ledger-device-application/target/${{ matrix.device }}/release/
 
       - name: Make binary executable
-        run: chmod +x target/${{ matrix.device }}/release/keeta-ledger-app
+        run: chmod +x ledger-device-application/target/${{ matrix.device }}/release/keeta-ledger-app
+
+      - name: Use Node.js 20.18.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.18.0
+          cache: npm
+          cache-dependency-path: node/package-lock.json
+
+      - name: Write private key to .npmrc file
+        working-directory: node
+        run: echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> .npmrc
+
+      - name: Build Keeta node project
+        working-directory: node
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: |
+          npm ci
+          make dist
 
       - name: Install test dependencies
+        working-directory: ledger-device-application
         run: |
-          pip install --break-system-packages pytest ledgercomm
+          pip install --break-system-packages -r tests/requirements.txt
 
       - name: Run functional tests
+        working-directory: ledger-device-application
+        env:
+          KEETA_NODE_PATH: ${{ github.workspace }}/node
         run: |
           speculos --model ${{ matrix.speculos_model }} \
             --display headless \
@@ -75,7 +107,6 @@ jobs:
             target/${{ matrix.device }}/release/keeta-ledger-app &
 
           sleep 5
-          pip install --break-system-packages -r tests/requirements.txt
           pytest tests/ -v --tb=short --ignore=tests/snapshots
 
   snapshot-tests:

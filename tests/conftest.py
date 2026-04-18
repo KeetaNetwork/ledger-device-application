@@ -213,3 +213,46 @@ def auto_approve(client, api_url):
 
     approver.stop()
     client.sock.settimeout(old_timeout)
+
+
+def get_pubkey(client, index: int = 0, algorithm: int = ALG_SECP256K1) -> bytes:
+    """Return the device's compressed public key at `index` for `algorithm`."""
+    response, sw = client.send_apdu(
+        CLA, INS_GET_PUBLIC_KEY, 0x00, algorithm, index.to_bytes(4, "big")
+    )
+    assert sw == SW_OK
+    return response[1 : 1 + response[0]]
+
+
+def sign_block(
+    client, block_data: bytes, index: int = 0, algorithm: int = ALG_SECP256K1
+) -> bytes:
+    """Sign `block_data` in a single FIRST + empty LAST exchange. Returns 64-byte raw sig."""
+    payload = index.to_bytes(4, "big") + block_data
+    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, algorithm, payload)
+    assert sw == SW_OK
+    raw_sig, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, algorithm, b"")
+    assert sw == SW_OK
+    assert len(raw_sig) == 64
+    return raw_sig
+
+
+def raw_sig_to_der(raw_sig: bytes) -> bytes:
+    """Convert a raw (r || s) 64-byte signature to ASN.1 DER."""
+
+    def int_to_der_int(b: bytes) -> bytes:
+        v = b.lstrip(b"\x00") or b"\x00"
+        if v[0] & 0x80:
+            v = b"\x00" + v
+        return bytes([0x02, len(v)]) + v
+
+    r_der = int_to_der_int(raw_sig[:32])
+    s_der = int_to_der_int(raw_sig[32:])
+    return bytes([0x30, len(r_der) + len(s_der)]) + r_der + s_der
+
+
+def verify_secp256k1_digest(pubkey: bytes, digest: bytes, raw_sig: bytes) -> bool:
+    """Verify a raw secp256k1 signature against a precomputed digest."""
+    from coincurve import PublicKey
+
+    return PublicKey(pubkey).verify(raw_sig_to_der(raw_sig), digest, hasher=None)
