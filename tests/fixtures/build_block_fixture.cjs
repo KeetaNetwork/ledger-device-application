@@ -5,13 +5,10 @@
  * Subcommands:
  *
  *   build  <signer_pubkey_hex>
- *     Builds an UnsignedBlock signed by the given pubkey and emits JSON:
- *       { unsignedBytesHex, blockHashHex, signerPubkeyHex }
+ *     Builds an UnsignedBlock signed by the given pubkey
  *
  *   verify <signer_pubkey_hex> <block_hash_hex> <signature_hex>
- *     Calls the node's `Account.verify(blockHash, signature)` -- the exact
- *     operation in node/src/lib/block/index.ts:1169 -- and emits JSON:
- *       { valid: true|false }
+ *     Calls `Account.verify(blockHash, signature)`
  */
 
 const testPrivateAccount = {

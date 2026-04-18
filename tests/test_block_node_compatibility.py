@@ -1,5 +1,5 @@
-"""Cross-project round-trip: build a block in @keetanetwork/keetanet-node,
-sign it on the Ledger, then have the node's own `Account.verify` validate
+"""Cross-project round-trip: build a block in @keetanetwork/keetanet-client,
+sign it on the Ledger, then have the client's own `Account.verify` validate
 the signature.
 """
 
@@ -12,7 +12,7 @@ from conftest import get_pubkey, sign_block
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 FIXTURE_SCRIPT = FIXTURES_DIR / "build_block_fixture.cjs"
-FIXTURE_PACKAGE = FIXTURES_DIR / "node_modules" / "@keetanetwork" / "keetanet-node"
+FIXTURE_PACKAGE = FIXTURES_DIR / "node_modules" / "@keetanetwork" / "keetanet-client"
 
 
 def _run_fixture(*args: str) -> dict:
@@ -22,7 +22,7 @@ def _run_fixture(*args: str) -> dict:
 
     if not FIXTURE_PACKAGE.exists():
         pytest.fail(
-            f"@keetanetwork/keetanet-node not installed at {FIXTURE_PACKAGE}; "
+            f"@keetanetwork/keetanet-client not installed at {FIXTURE_PACKAGE}; "
             f"run 'npm ci' in {FIXTURES_DIR}"
         )
 
