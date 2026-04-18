@@ -59,13 +59,17 @@ def raw_sig_to_der(raw_sig: bytes) -> bytes:
 
 
 def verify_secp256k1_signature(pubkey: bytes, block: bytes, raw_sig: bytes) -> bool:
-    """Verify a raw (r || s) secp256k1 signature against SHA3-256 hash of block."""
+    """Verify a raw (r || s) secp256k1 signature against SHA3(SHA3(block)).
+
+    The Ledger signs `Account.verify`'s expected digest, which is SHA3 of the
+    block hash, where the block hash itself is SHA3 of the canonical block bytes.
+    """
     from coincurve import PublicKey
 
-    block_hash = sha3_256(block)
+    signing_digest = sha3_256(sha3_256(block))
     pk = PublicKey(pubkey)
     der_sig = raw_sig_to_der(raw_sig)
-    return pk.verify(der_sig, block_hash, hasher=None)
+    return pk.verify(der_sig, signing_digest, hasher=None)
 
 
 def test_sign_block_invalid_p1(client):

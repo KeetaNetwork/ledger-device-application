@@ -213,3 +213,34 @@ def auto_approve(client, api_url):
 
     approver.stop()
     client.sock.settimeout(old_timeout)
+
+
+def get_pubkey(client, index: int = 0, algorithm: int = ALG_SECP256K1) -> bytes:
+    """Return the device's compressed public key at `index` for `algorithm`."""
+    response, sw = client.send_apdu(
+        CLA, INS_GET_PUBLIC_KEY, 0x00, algorithm, index.to_bytes(4, "big")
+    )
+    assert sw == SW_OK
+    return response[1 : 1 + response[0]]
+
+
+def sign_block(
+    client, block_data: bytes, index: int = 0, algorithm: int = ALG_SECP256K1
+) -> bytes:
+    """Sign `block_data`, chunking the payload as needed. Returns 64-byte raw sig."""
+    payload = index.to_bytes(4, "big") + block_data
+    chunk_size = 255
+    chunks = [payload[i : i + chunk_size] for i in range(0, len(payload), chunk_size)]
+
+    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, algorithm, chunks[0])
+    assert sw == SW_OK
+
+    for middle in chunks[1:-1]:
+        _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_ADD, algorithm, middle)
+        assert sw == SW_OK
+
+    last = chunks[-1] if len(chunks) > 1 else b""
+    raw_sig, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, algorithm, last)
+    assert sw == SW_OK
+    assert len(raw_sig) == 64
+    return raw_sig

@@ -1,0 +1,11 @@
+{
+	"name": "ledger-device-application-test-fixtures",
+	"private": true,
+	"description": "Node.js fixtures for cross-project block compatibility tests",
+	"engines": {
+		"node": "20.18.0"
+	},
+	"devDependencies": {
+		"@keetanetwork/keetanet-client": "0.16.1"
+	}
+}

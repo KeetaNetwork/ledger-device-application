@@ -247,13 +247,20 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 	let algorithm = ctx.algorithm;
 	let index = ctx.index;
 
-	let hash = match get_hasher().take() {
+	let block_hash = match get_hasher().take() {
 		Some(hasher) => hasher.finalize(),
 		None => {
 			ctx.reset();
 			return Err(StatusWords::Unknown.into());
 		}
 	};
+
+	// The Keeta convention is to sign the block hash, not the block bytes:
+	// `Account.verify(blockHash, sig)` re-hashes its input, so the signed digest
+	// must be SHA3(blockHash) where blockHash = SHA3(block_bytes).
+	let mut digest_hasher = Sha3Hasher::new();
+	digest_hasher.update(&block_hash);
+	let signing_digest = digest_hasher.finalize();
 
 	let seed = derive_keeta_seed().map_err(|e| {
 		cleanup();
@@ -264,7 +271,7 @@ fn handle_last(comm: &mut Comm) -> Result<(), Reply> {
 		StatusWords::Unknown
 	})?;
 
-	let (signature, sig_len) = sign_hash(&hash, &*private_key, algorithm).map_err(|e| {
+	let (signature, sig_len) = sign_hash(&signing_digest, &*private_key, algorithm).map_err(|e| {
 		cleanup();
 		e
 	})?;

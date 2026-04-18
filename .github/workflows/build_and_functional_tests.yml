@@ -42,6 +42,9 @@ jobs:
     needs: build
     container:
       image: ghcr.io/ledgerhq/ledger-app-builder/ledger-app-dev-tools:latest
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
@@ -62,9 +65,24 @@ jobs:
       - name: Make binary executable
         run: chmod +x target/${{ matrix.device }}/release/keeta-ledger-app
 
+      - name: Use Node.js 20.18.0
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.18.0
+          cache: npm
+          cache-dependency-path: tests/fixtures/package-lock.json
+
+      - name: Setup NPM Auth for GitHub Package Registry
+        run: echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> ~/.npmrc
+
+      - name: Install fixture dependencies
+        working-directory: tests/fixtures
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm ci
+
       - name: Install test dependencies
-        run: |
-          pip install --break-system-packages pytest ledgercomm
+        run: pip install --break-system-packages -r tests/requirements.txt
 
       - name: Run functional tests
         run: |
@@ -75,7 +93,6 @@ jobs:
             target/${{ matrix.device }}/release/keeta-ledger-app &
 
           sleep 5
-          pip install --break-system-packages -r tests/requirements.txt
           pytest tests/ -v --tb=short --ignore=tests/snapshots
 
   snapshot-tests:
