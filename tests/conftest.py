@@ -227,11 +227,20 @@ def get_pubkey(client, index: int = 0, algorithm: int = ALG_SECP256K1) -> bytes:
 def sign_block(
     client, block_data: bytes, index: int = 0, algorithm: int = ALG_SECP256K1
 ) -> bytes:
-    """Sign `block_data` in a single FIRST + empty LAST exchange. Returns 64-byte raw sig."""
+    """Sign `block_data`, chunking the payload as needed. Returns 64-byte raw sig."""
     payload = index.to_bytes(4, "big") + block_data
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, algorithm, payload)
+    chunk_size = 255
+    chunks = [payload[i : i + chunk_size] for i in range(0, len(payload), chunk_size)]
+
+    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, algorithm, chunks[0])
     assert sw == SW_OK
-    raw_sig, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, algorithm, b"")
+
+    for middle in chunks[1:-1]:
+        _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_ADD, algorithm, middle)
+        assert sw == SW_OK
+
+    last = chunks[-1] if len(chunks) > 1 else b""
+    raw_sig, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, algorithm, last)
     assert sw == SW_OK
     assert len(raw_sig) == 64
     return raw_sig
