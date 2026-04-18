@@ -1,66 +1,56 @@
-"""Cross-project compatibility test: a Ledger block signature must verify
-against the digest the Keeta node uses for `Account.verify`.
+"""Cross-project round-trip: build a block in @keetanetwork/keetanet-node,
+sign it on the Ledger, then have the node's own `Account.verify` validate
+the signature.
 """
 
-import pytest
 import json
-import os
 import shutil
 import subprocess
+import pytest
 from pathlib import Path
-from conftest import get_pubkey, sign_block, verify_secp256k1_digest
+from conftest import get_pubkey, sign_block
 
-FIXTURE_SCRIPT = Path(__file__).parent / "fixtures" / "build_block_fixture.cjs"
-
-
-def _resolve_node_path() -> Path:
-    env = os.environ.get("KEETA_NODE_PATH")
-    if env:
-        return Path(env).expanduser().resolve()
-    return (Path(__file__).parent.parent.parent / "node").resolve()
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+FIXTURE_SCRIPT = FIXTURES_DIR / "build_block_fixture.cjs"
+FIXTURE_PACKAGE = FIXTURES_DIR / "node_modules" / "@keetanetwork" / "keetanet-node"
 
 
-def _build_fixture(signer_pubkey_hex: str) -> dict:
+def _run_fixture(*args: str) -> dict:
     node_bin = shutil.which("node")
     if node_bin is None:
         pytest.fail("node runtime not found on PATH; install Node.js 20")
 
-    node_path = _resolve_node_path()
-    if not node_path.exists():
+    if not FIXTURE_PACKAGE.exists():
         pytest.fail(
-            f"Keeta node project not found at {node_path}; "
-            f"set KEETA_NODE_PATH or place the repo at ../node"
+            f"@keetanetwork/keetanet-node not installed at {FIXTURE_PACKAGE}; "
+            f"run 'npm ci' in {FIXTURES_DIR}"
         )
-    if not (node_path / "dist" / "lib" / "block").exists():
-        pytest.fail(f"Keeta node project at {node_path} is not built; run 'make dist'")
 
     result = subprocess.run(
-        [
-            node_bin,
-            str(FIXTURE_SCRIPT),
-            signer_pubkey_hex,
-            "--node-path",
-            str(node_path),
-        ],
+        [node_bin, str(FIXTURE_SCRIPT), *args],
         capture_output=True,
         text=True,
         timeout=30,
     )
     if result.returncode != 0:
         pytest.fail(
-            f"fixture builder failed: {result.stderr.strip() or result.stdout.strip()}"
+            f"fixture {args[0]} failed: "
+            f"{result.stderr.strip() or result.stdout.strip()}"
         )
     return json.loads(result.stdout)
 
 
-def test_ledger_signature_accepted_by_node(client, auto_approve):
-    """Ledger SIGN_BLOCK output must verify against the node's signing digest."""
-    pubkey = get_pubkey(client)
-    fixture = _build_fixture(pubkey.hex())
+def test_node_accepts_ledger_block_signature(client, auto_approve):
+    """A real Keeta node must accept a block signature produced by the Ledger."""
+    pubkey_hex = get_pubkey(client).hex()
 
-    raw_sig = sign_block(client, bytes.fromhex(fixture["unsignedBytesHex"]))
-    node_digest = bytes.fromhex(fixture["nodeSigningDigestHex"])
+    built = _run_fixture("build", pubkey_hex)
+    block_bytes = bytes.fromhex(built["unsignedBytesHex"])
 
-    assert verify_secp256k1_digest(pubkey, node_digest, raw_sig), (
-        "Ledger signature does not verify against the node's signing digest"
+    raw_sig = sign_block(client, block_bytes)
+
+    verified = _run_fixture("verify", pubkey_hex, built["blockHashHex"], raw_sig.hex())
+
+    assert verified["valid"], (
+        "node Account.verify(blockHash, signature) rejected the Ledger signature"
     )

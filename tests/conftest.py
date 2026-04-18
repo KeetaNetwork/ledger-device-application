@@ -235,24 +235,3 @@ def sign_block(
     assert sw == SW_OK
     assert len(raw_sig) == 64
     return raw_sig
-
-
-def raw_sig_to_der(raw_sig: bytes) -> bytes:
-    """Convert a raw (r || s) 64-byte signature to ASN.1 DER."""
-
-    def int_to_der_int(b: bytes) -> bytes:
-        v = b.lstrip(b"\x00") or b"\x00"
-        if v[0] & 0x80:
-            v = b"\x00" + v
-        return bytes([0x02, len(v)]) + v
-
-    r_der = int_to_der_int(raw_sig[:32])
-    s_der = int_to_der_int(raw_sig[32:])
-    return bytes([0x30, len(r_der) + len(s_der)]) + r_der + s_der
-
-
-def verify_secp256k1_digest(pubkey: bytes, digest: bytes, raw_sig: bytes) -> bool:
-    """Verify a raw secp256k1 signature against a precomputed digest."""
-    from coincurve import PublicKey
-
-    return PublicKey(pubkey).verify(raw_sig_to_der(raw_sig), digest, hasher=None)

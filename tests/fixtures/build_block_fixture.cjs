@@ -1,19 +1,18 @@
 #!/usr/bin/env node
 /**
- * Builds an UnsignedBlock via the Keeta node project.
+ * Block fixture helper.
  *
- * Usage: node build_block_fixture.cjs <signer_pubkey_hex> [--node-path <path>]
+ * Subcommands:
  *
- * Outputs (stdout, JSON):
- *   unsignedBytesHex     - ASN.1 DER of the unsigned block
- *   blockHashHex         - SHA3-256(unsignedBytes), i.e. `block.hash`
- *   nodeSigningDigestHex - The digest node's `Account.sign(block.hash)`
+ *   build  <signer_pubkey_hex>
+ *     Builds an UnsignedBlock signed by the given pubkey and emits JSON:
+ *       { unsignedBytesHex, blockHashHex, signerPubkeyHex }
+ *
+ *   verify <signer_pubkey_hex> <block_hash_hex> <signature_hex>
+ *     Calls the node's `Account.verify(blockHash, signature)` -- the exact
+ *     operation in node/src/lib/block/index.ts:1169 -- and emits JSON:
+ *       { valid: true|false }
  */
-
-'use strict';
-
-const path = require('path');
-const crypto = require('crypto');
 
 const testPrivateAccount = {
 	seed: '2401D206735C20485347B9A622D94DE9B21F2F1450A77C42102237FA4077567D'
@@ -21,44 +20,32 @@ const testPrivateAccount = {
 
 const testingNetworkId = 0n;
 
-function parseArgs(argv) {
-	const args = { pubkeyHex: null, nodePath: null };
-	for (let i = 2; i < argv.length; i++) {
-		const a = argv[i];
-		if (a === '--node-path') {
-			args.nodePath = argv[++i];
-		} else if (!a.startsWith('--')) {
-			args.pubkeyHex = a;
-		}
-	}
-
-	return(args);
-}
-
 function die(msg) {
 	process.stderr.write(`build_block_fixture: ${msg}\n`);
 	process.exit(1);
 }
 
-function sha3_256(buf) {
-	return(crypto.createHash('sha3-256').update(buf).digest());
-}
-
-function loadKeetaNet(nodePath) {
+function loadKeetaNet() {
 	try {
-		const KeetaNet = require(nodePath);
-		const blockMod = require(path.join(nodePath, 'dist', 'lib', 'block'));
-		return({ KeetaNet, blockMod });
+		const accountMod = require('@keetanetwork/keetanet-node/dist/lib/account');
+		const blockMod = require('@keetanetwork/keetanet-node/dist/lib/block');
+		return({ accountMod, blockMod });
 	} catch (err) {
 		die(
-			`could not load Keeta node project at ${nodePath}: ${err.message}\n` +
-			`run 'make dist' in the node project, or pass --node-path <path>`
+			`could not load @keetanetwork/keetanet-node: ${err.message}\n` +
+			`run 'npm install' in tests/fixtures/`
 		);
 	}
 }
 
-function setup(KeetaNet, blockMod, signerPubkeyHex) {
-	const { Account } = KeetaNet;
+function assertPubkey(hex) {
+	if (!/^[0-9a-fA-F]{66}$/.test(hex)) {
+		die('pubkey must be 66 hex chars (33 bytes compressed secp256k1)');
+	}
+}
+
+function setup(accountMod, blockMod, signerPubkeyHex) {
+	const { Account } = accountMod;
 	const { BlockBuilder } = blockMod;
 	const { AccountKeyAlgorithm } = Account;
 
@@ -95,38 +82,68 @@ function setup(KeetaNet, blockMod, signerPubkeyHex) {
 		]
 	});
 
-	return({ block_1, account_1, account_2, account_3 });
+	return({ block_1, account_1 });
 }
 
-async function main() {
-	const args = parseArgs(process.argv);
-	if (!args.pubkeyHex) {
-		die('missing required argument: <signer_pubkey_hex>');
-	}
-	if (!/^[0-9a-fA-F]{66}$/.test(args.pubkeyHex)) {
-		die('pubkey must be 66 hex chars (33 bytes compressed secp256k1)');
+async function cmdBuild(argv) {
+	const pubkeyHex = argv[0];
+	if (!pubkeyHex) {
+		die('build: missing required argument <signer_pubkey_hex>');
 	}
 
-	const nodePath = path.resolve(
-		args.nodePath || path.join(__dirname, '..', '..', '..', 'node')
-	);
+	assertPubkey(pubkeyHex);
 
-	const { KeetaNet, blockMod } = loadKeetaNet(nodePath);
-	const { block_1 } = setup(KeetaNet, blockMod, args.pubkeyHex);
+	const { accountMod, blockMod } = loadKeetaNet();
+	const { block_1 } = setup(accountMod, blockMod, pubkeyHex);
 	const unsigned = await block_1.getUnsignedBlock();
 
 	const unsignedBytes = Buffer.from(unsigned.toBytes(false));
-	const blockHash = sha3_256(unsignedBytes);
-	const nodeSigningDigest = sha3_256(blockHash);
+	const blockHash = Buffer.from(unsigned.hash.get());
 
 	process.stdout.write(JSON.stringify({
 		unsignedBytesHex: unsignedBytes.toString('hex'),
 		blockHashHex: blockHash.toString('hex'),
-		nodeSigningDigestHex: nodeSigningDigest.toString('hex'),
-		signerPubkeyHex: args.pubkeyHex
+		signerPubkeyHex: pubkeyHex
 	}) + '\n');
 }
 
-main().catch(function(err) {
+async function cmdVerify(argv) {
+	const [pubkeyHex, blockHashHex, signatureHex] = argv;
+	if (!pubkeyHex || !blockHashHex || !signatureHex) {
+		die('verify: usage: verify <signer_pubkey_hex> <block_hash_hex> <signature_hex>');
+	}
+
+	assertPubkey(pubkeyHex);
+
+	if (!/^[0-9a-fA-F]{64}$/.test(blockHashHex)) {
+		die('verify: block_hash must be 64 hex chars (32 bytes)');
+	}
+	if (!/^[0-9a-fA-F]{128}$/.test(signatureHex)) {
+		die('verify: signature must be 128 hex chars (64 bytes raw r||s)');
+	}
+
+	const { accountMod } = loadKeetaNet();
+	const signer = accountMod.Account.fromECDSASECP256K1PublicKey(pubkeyHex);
+	const blockHash = Buffer.from(blockHashHex, 'hex');
+	const signature = Buffer.from(signatureHex, 'hex');
+
+	const valid = await signer.verify(blockHash, signature);
+	process.stdout.write(JSON.stringify({ valid: valid === true }) + '\n');
+}
+
+async function main(argv) {
+	const subcommand = argv[0];
+	if (subcommand === 'build') {
+		await cmdBuild(argv.slice(1));
+	} else if (subcommand === 'verify') {
+		await cmdVerify(argv.slice(1));
+	} else {
+		die(`unknown subcommand '${subcommand || ''}': expected 'build' or 'verify'`);
+	}
+}
+
+main(process.argv.slice(2)).then(function() {
+	process.exit(0);
+}, function(err) {
 	die(err.stack || err.message);
 });
