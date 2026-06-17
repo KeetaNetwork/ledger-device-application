@@ -59,14 +59,15 @@ def raw_sig_to_der(raw_sig: bytes) -> bytes:
 
 
 def verify_secp256k1_signature(pubkey: bytes, block: bytes, raw_sig: bytes) -> bool:
-    """Verify a raw (r || s) secp256k1 signature against SHA3(SHA3(block)).
+    """Verify a raw (r || s) secp256k1 signature against SHA3(block).
 
-    The Ledger signs `Account.verify`'s expected digest, which is SHA3 of the
-    block hash, where the block hash itself is SHA3 of the canonical block bytes.
+    The Ledger computes blockHash = SHA3(block_bytes) and signs blockHash
+    directly.  The KeetaNet client verifies via ecdsa.verify(blockHash, sig)
+    without re-hashing.
     """
     from coincurve import PublicKey
 
-    signing_digest = sha3_256(sha3_256(block))
+    signing_digest = sha3_256(block)
     pk = PublicKey(pubkey)
     der_sig = raw_sig_to_der(raw_sig)
     return pk.verify(der_sig, signing_digest, hasher=None)
