@@ -1,0 +1,17 @@
+{
+	"name": "ledger-device-application-verify-signature-ts",
+	"private": true,
+	"description": "TypeScript round-trip verifier for the Ledger signature compatibility tests",
+	"engines": {
+		"node": "20.18.0"
+	},
+	"scripts": {
+		"verify": "tsx verify_signature.ts"
+	},
+	"devDependencies": {
+		"@keetanetwork/keetanet-client": "0.16.1",
+		"@types/node": "20.17.6",
+		"tsx": "4.19.2",
+		"typescript": "5.6.3"
+	}
+}

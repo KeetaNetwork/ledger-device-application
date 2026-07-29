@@ -247,6 +247,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "block-padding"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a8894febbff9f758034a5b8e12d87918f56dfc64a8e1fe757d65e29041538d93"
+dependencies = [
+ "generic-array",
+]
+
+[[package]]
 name = "built"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -269,6 +278,15 @@ name = "byteorder-lite"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
+
+[[package]]
+name = "cbc"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26b52a9543ae338f279b96b0b9fed9c8093744685043739079ce85cd58f289a6"
+dependencies = [
+ "cipher",
+]
 
 [[package]]
 name = "cc"
@@ -305,6 +323,7 @@ checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
 dependencies = [
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -486,8 +505,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid",
+ "der_derive",
  "pem-rfc7468",
  "zeroize",
+]
+
+[[package]]
+name = "der_derive"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8034092389675178f570469e6c3b0465d3d30b4505c294a6550db47f3c17ad18"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.114",
 ]
 
 [[package]]
@@ -852,6 +883,7 @@ version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01"
 dependencies = [
+ "block-padding",
  "generic-array",
 ]
 
@@ -927,45 +959,57 @@ dependencies = [
 name = "keeta-ledger-app"
 version = "0.1.0"
 dependencies = [
+ "aes",
  "base32ct",
  "base64ct",
+ "ctr",
  "der",
  "hex-literal",
  "include_gif",
  "keetanetwork-block",
  "keetanetwork-crypto",
  "ledger_device_sdk",
+ "sha2",
  "sha3",
+ "zeroize",
 ]
 
 [[package]]
 name = "keetanetwork-block"
 version = "0.1.0"
-source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
+source = "git+https://github.com/KeetaNetwork/node-rs?branch=feat%2Fblock#7622b5d7480bba5010bea73390b24e56acd5de61"
 dependencies = [
- "keetanetwork-error",
- "snafu",
+ "base64ct",
+ "der",
+ "serde",
+ "serde-json-core",
 ]
 
 [[package]]
 name = "keetanetwork-crypto"
 version = "0.1.0"
-source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
+source = "git+https://github.com/KeetaNetwork/node-rs?branch=feat%2Fblock#7622b5d7480bba5010bea73390b24e56acd5de61"
 dependencies = [
+ "aead",
+ "aes",
  "aes-gcm",
  "base32",
  "base64",
  "bip39-dict",
+ "cbc",
  "crypto-bigint 0.6.1",
+ "ctr",
  "curve25519-dalek",
  "ed25519-dalek",
  "hex",
  "hkdf",
+ "hmac",
  "k256",
  "keetanetwork-error",
  "keetanetwork-utils",
  "p256",
  "pbkdf2",
+ "rand",
  "rand_core 0.9.5",
  "secrecy",
  "sha1",
@@ -974,6 +1018,7 @@ dependencies = [
  "snafu",
  "strum",
  "strum_macros",
+ "subtle",
  "x25519-dalek",
  "zeroize",
 ]
@@ -981,7 +1026,7 @@ dependencies = [
 [[package]]
 name = "keetanetwork-error"
 version = "0.1.0"
-source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
+source = "git+https://github.com/KeetaNetwork/node-rs?branch=feat%2Fblock#7622b5d7480bba5010bea73390b24e56acd5de61"
 dependencies = [
  "snafu",
 ]
@@ -989,7 +1034,7 @@ dependencies = [
 [[package]]
 name = "keetanetwork-utils"
 version = "0.1.0"
-source = "git+https://github.com/KeetaNetwork/node-rs#ff64476f36db7747134c947c17e68dad0b199418"
+source = "git+https://github.com/KeetaNetwork/node-rs?branch=feat%2Fblock#7622b5d7480bba5010bea73390b24e56acd5de61"
 
 [[package]]
 name = "lebe"
@@ -1576,6 +1621,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
 
 [[package]]
+name = "ryu"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
 name = "sec1"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1613,6 +1664,16 @@ checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
 dependencies = [
  "serde_core",
  "serde_derive",
+]
+
+[[package]]
+name = "serde-json-core"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b81787e655bd59cecadc91f7b6b8651330b2be6c33246039a65e5cd6f4e0828"
+dependencies = [
+ "ryu",
+ "serde",
 ]
 
 [[package]]

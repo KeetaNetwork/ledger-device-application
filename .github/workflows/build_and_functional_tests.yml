@@ -70,16 +70,26 @@ jobs:
         with:
           node-version: 20.18.0
           cache: npm
-          cache-dependency-path: tests/fixtures/package-lock.json
+          cache-dependency-path: tests/fixtures/verify_signature_ts/package-lock.json
 
       - name: Setup NPM Auth for GitHub Package Registry
         run: echo '//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}' >> ~/.npmrc
 
-      - name: Install fixture dependencies
-        working-directory: tests/fixtures
+      - name: Install TS verifier dependencies
+        working-directory: tests/fixtures/verify_signature_ts
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm ci
+
+      - name: Cache Rust verifier build
+        uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+        with:
+          workspaces: tests/fixtures/verify_signature_rs
+          cache-on-failure: true
+
+      - name: Build Rust verifier
+        working-directory: tests/fixtures/verify_signature_rs
+        run: cargo build --release
 
       - name: Install test dependencies
         run: pip install --break-system-packages -r tests/requirements.txt
