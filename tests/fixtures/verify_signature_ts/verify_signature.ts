@@ -42,9 +42,8 @@ function parseHex(name: string, value: string): Buffer {
 }
 
 function toArrayBuffer(buf: Buffer): ArrayBuffer {
-	// Buffer.buffer may be pooled/shared; slice to an owned ArrayBuffer for the
-	// keetanet-client API boundary, which requires ArrayBuffer specifically.
-	return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+	// Buffer.buffer may be pooled. keetanet-client requires an owned ArrayBuffer.
+	return new Uint8Array(buf).buffer;
 }
 
 function accountFromPubkey(algorithm: Algorithm, pubkeyHex: string): InstanceType<typeof lib.Account> {
@@ -74,12 +73,8 @@ async function main(): Promise<void> {
 	const inputBytes = parseHex('input_hex', argv[3]);
 	const signature = parseHex('sig_hex', argv[4]);
 
-	/*
-	 * The Ledger always signs SHA3(x). For `sign_message`, x is the message
-	 * itself, so `verify` (which pre-hashes with SHA3) is fed the raw message.
-	 * For `sign_block`, x is the block hash = SHA3(block_bytes), so `verify` is
-	 * fed the block hash and re-hashes it internally.
-	 */
+	// Ledger signs SHA3(x). `verify` pre-hashes its input with SHA3.
+	// message: x = message. block: x = SHA3(block_bytes), so pass the block hash.
 	let digestInput: Buffer;
 	if (mode === 'block') {
 		digestInput = sha3_256(inputBytes);

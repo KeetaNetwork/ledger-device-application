@@ -1,11 +1,8 @@
-"""Cross-project signature round-trip tests.
+"""Signature round-trip tests.
 
-For every (algorithm, mode) pair the Ledger supports, the same signature is
-handed to two independent reference implementations -- the TypeScript client
-(`@keetanetwork/keetanet-client`) and the Rust node (`node-rs` via
-`keetanetwork-account`) -- and both must accept it. When they disagree, we've
-found either a Ledger bug or a reference implementation drift; either way we
-want to know immediately.
+Every (algorithm, mode) signature must verify against both reference
+implementations: `@keetanetwork/keetanet-client` (TypeScript) and `node-rs`
+`keetanetwork-account` (Rust). Rejection means a Ledger bug or reference drift.
 """
 
 import json

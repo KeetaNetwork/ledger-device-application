@@ -1,10 +1,8 @@
-//! Round-trip signature verifier used by the Ledger functional-test suite.
+//! Round-trip signature verifier for the Ledger functional-test suite.
 //!
-//! The Ledger emits raw (r || s) 64-byte signatures. Callers pass in the original
-//! input the Ledger was asked to sign (a message for `sign_message`, the unsigned
-//! block bytes for `sign_block`); this binary reconstructs the appropriate
-//! digest and hands it to `keetanetwork-account`'s `Account::verify`, which is
-//! the exact call path the Rust reference node uses to validate signatures.
+//! Takes the Ledger's raw 64-byte (r || s) signature plus the original signed
+//! input and checks it with `Account::verify`, the same call path the Rust
+//! reference node uses.
 
 use core::fmt::{self, Display};
 use core::str::FromStr;
@@ -141,9 +139,8 @@ fn run(args: &[String]) -> Result<bool, VerifyError> {
 	let any_pubkey = parse_pubkey(&algorithm, &pubkey_bytes)?;
 	let account = GenericAccount::try_from(any_pubkey)?;
 
-	// The Ledger always signs SHA3(x). For `sign_message`, x is the message.
-	// For `sign_block`, x is the block hash (SHA3(block_bytes)) -- so we need
-	// to feed the block hash to `verify`, which itself pre-hashes with SHA3.
+	// Ledger signs SHA3(x). `verify` pre-hashes its input with SHA3.
+	// message: x = message. block: x = SHA3(block_bytes), so pass the block hash.
 	let digest_input: Vec<u8> = match mode {
 		Mode::Message => input_bytes,
 		Mode::Block => hash_default(&input_bytes).to_vec(),

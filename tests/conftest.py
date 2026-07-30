@@ -141,8 +141,7 @@ class _ButtonApprover:
                 timeout=2,
             )
         except requests.RequestException:
-            # Fire-and-forget: a dropped/rejected button press just means the next
-            # poll cycle will retry against the current screen.
+            # Dropped press is fine. Next poll cycle retries.
             pass
 
     def _run(self):
