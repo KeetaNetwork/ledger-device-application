@@ -1,7 +1,7 @@
 """Tests for GET_PUBLIC_KEY (INS 0x01): verify actual key and address content."""
 
 import pytest
-from conftest import CLA, SW_OK, SW_BAD_P1P2, SW_SDK_ERROR, INS_GET_PUBLIC_KEY
+from conftest import CLA, INS_GET_PUBLIC_KEY, SW_BAD_P1P2, SW_OK, SW_SDK_ERROR
 
 ALG_SECP256K1 = 0x00
 ALG_ED25519 = 0x01

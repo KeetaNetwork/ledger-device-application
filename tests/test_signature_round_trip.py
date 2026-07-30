@@ -14,7 +14,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from conftest import (
     ALG_ED25519,
     ALG_SECP256K1,
@@ -62,6 +61,7 @@ def _run_rust_verifier(
         capture_output=True,
         text=True,
         timeout=30,
+        check=False,
     )
     if result.returncode != 0:
         pytest.fail(
@@ -103,6 +103,7 @@ def _run_ts_verifier(
         capture_output=True,
         text=True,
         timeout=30,
+        check=False,
     )
     if result.returncode != 0:
         pytest.fail(

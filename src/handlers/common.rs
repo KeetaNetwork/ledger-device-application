@@ -6,6 +6,7 @@ use crate::crypto::{
 };
 use ledger_device_sdk::ecc::{Ed25519, Secp256k1, Secp256r1};
 use ledger_device_sdk::io::{Reply, StatusWords};
+use ledger_device_sdk::sys::{cx_edwards_compress_point_no_throw, CX_CURVE_Ed25519, CX_OK};
 
 /// Static buffer for signer address string
 static mut SIGNER_ADDR_BUF: [u8; MAX_ADDRESS_LEN] = [0; MAX_ADDRESS_LEN];
@@ -37,8 +38,24 @@ pub fn derive_pubkey_and_address(
 		}
 		Algorithm::Ed25519 => {
 			let secret = Ed25519::from(&*private_key);
-			let pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
-			pubkey_bytes[..32].copy_from_slice(&pubkey.pubkey[..32]);
+			let mut pubkey = secret.public_key().map_err(|_| StatusWords::Unknown)?;
+			/*
+			 * The `public_key()` method yields the uncompressed point `04 || X || Y`, RFC 8032
+			 * however, we want the compressed Edwards point, which lands at bytes 1..33.
+			 *
+			 * Point encoding: https://datatracker.ietf.org/doc/html/rfc8032#section-5.1.2
+			 * Key generation: https://datatracker.ietf.org/doc/html/rfc8032#section-5.1.5
+			 */
+			let err = unsafe {
+				let pubkey_ptr = pubkey.pubkey.as_mut_ptr();
+				let pubkey_len = pubkey.pubkey.len();
+				cx_edwards_compress_point_no_throw(CX_CURVE_Ed25519, pubkey_ptr, pubkey_len)
+			};
+			if err != CX_OK {
+				return Err(StatusWords::Unknown.into());
+			}
+
+			pubkey_bytes[..32].copy_from_slice(&pubkey.pubkey[1..33]);
 			32
 		}
 		Algorithm::Secp256r1 => {

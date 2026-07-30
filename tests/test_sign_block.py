@@ -3,16 +3,16 @@
 import hashlib
 
 from conftest import (
-    CLA,
-    INS_SIGN_BLOCK,
-    INS_GET_PUBLIC_KEY,
-    SW_OK,
-    SW_BAD_P1P2,
-    SW_SDK_ERROR,
-    P1_FIRST,
-    P1_ADD,
-    P1_LAST,
     ALG_SECP256K1,
+    CLA,
+    INS_GET_PUBLIC_KEY,
+    INS_SIGN_BLOCK,
+    P1_ADD,
+    P1_FIRST,
+    P1_LAST,
+    SW_BAD_P1P2,
+    SW_OK,
+    SW_SDK_ERROR,
 )
 
 # V1 block with a single SetRep operation (212 bytes)

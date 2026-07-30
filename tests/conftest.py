@@ -3,6 +3,7 @@
 import os
 import socket
 import threading
+
 import pytest
 import requests
 
@@ -128,7 +129,7 @@ class _ButtonApprover:
             r.raise_for_status()
             events = r.json().get("events", [])
             return " ".join(e.get("text", "") for e in events if e.get("text"))
-        except Exception:
+        except (requests.RequestException, ValueError):
             return ""
 
     def _press_button(self, button: str):
@@ -138,7 +139,9 @@ class _ButtonApprover:
                 json={"action": "press-and-release"},
                 timeout=2,
             )
-        except Exception:
+        except requests.RequestException:
+            # Fire-and-forget: a dropped/rejected button press just means the next
+            # poll cycle will retry against the current screen.
             pass
 
     def _run(self):
@@ -213,7 +216,7 @@ def auto_approve(client, api_url):
     """Navigate and confirm review screens in background."""
     try:
         requests.get(f"{api_url}/events", timeout=2)
-    except Exception as e:
+    except requests.RequestException as e:
         pytest.skip(f"Speculos API unavailable: {e}")
 
     approver = _ButtonApprover(api_url)
