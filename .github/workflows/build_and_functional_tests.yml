@@ -81,14 +81,23 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm ci
 
+      # Pin stable: the container's RUSTUP_TOOLCHAIN=nightly-* override enables
+      # build-std (E0152). rustfmt: needed by keetanetwork-asn1's build script.
+      - name: Install Rust verifier toolchain
+        run: rustup toolchain install 1.94.0 --profile minimal --component rustfmt
+
       - name: Cache Rust verifier build
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
         with:
           workspaces: tests/fixtures/verify_signature_rs
           cache-on-failure: true
+        env:
+          RUSTUP_TOOLCHAIN: "1.94.0"
 
       - name: Build Rust verifier
         working-directory: tests/fixtures/verify_signature_rs
+        env:
+          RUSTUP_TOOLCHAIN: "1.94.0"
         run: cargo build --release
 
       - name: Install test dependencies

@@ -129,7 +129,8 @@ class _ButtonApprover:
             r.raise_for_status()
             events = r.json().get("events", [])
             return " ".join(e.get("text", "") for e in events if e.get("text"))
-        except (requests.RequestException, ValueError):
+        except (requests.RequestException, ValueError, TypeError, AttributeError):
+            # Polling must survive a malformed API payload (e.g. null "events")
             return ""
 
     def _press_button(self, button: str):
