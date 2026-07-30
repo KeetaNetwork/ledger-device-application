@@ -66,9 +66,8 @@ pub fn derive_pubkey_and_address(
 		}
 	};
 
-	// Generate address
-	let address_len = generate_address(&pubkey_bytes[..pubkey_len], algorithm, address_buf);
-
+	// Generate address (key type = algorithm discriminant)
+	let address_len = generate_address(&pubkey_bytes[..pubkey_len], algorithm as u8, address_buf);
 	Ok((pubkey_bytes, pubkey_len, address_len))
 }
 

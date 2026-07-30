@@ -1,37 +1,36 @@
-//! Keeta address encoding: `keeta_{base32(key_type || pubkey || checksum[0..5])}`
+//! Keeta address encoding: `keeta_{base32(key_type || raw_key || checksum)}`.
+//! Mirrors node-rs `format_public_key_string(key_data, key_type)`.
 
 use super::kdf::sha3_impl::Sha3Hasher;
-use super::params::Algorithm;
 use base32ct::{Base32Unpadded, Encoding};
 
+pub const ADDRESS_PREFIX: &[u8] = b"keeta_";
+pub const CHECKSUM_LEN: usize = 5;
 pub const MAX_ADDRESS_LEN: usize = 72;
 
 /// Returns the length of the generated address.
-pub fn generate_address(pubkey: &[u8], algorithm: Algorithm, output: &mut [u8]) -> usize {
-	// Key type for address encoding matches Algorithm discriminant values
-	let key_type = algorithm as u8;
-
-	// Build data to encode: key_type || pubkey || checksum[0..5]
+pub fn generate_address(raw_key: &[u8], key_type: u8, output: &mut [u8]) -> usize {
+	// Build data to encode: key_type || raw_key || checksum[0..CHECKSUM_LEN]
 	let mut data = [0u8; 64];
 	data[0] = key_type;
-	let pubkey_len = pubkey.len();
-	data[1..1 + pubkey_len].copy_from_slice(pubkey);
 
-	// Calculate checksum: SHA3-256(key_type || pubkey)
-	let checksum = Sha3Hasher::hash(&data[..1 + pubkey_len]);
+	let key_len = raw_key.len();
+	data[1..1 + key_len].copy_from_slice(raw_key);
 
-	// Append first 5 bytes of checksum
-	let data_len = 1 + pubkey_len + 5;
-	data[1 + pubkey_len..data_len].copy_from_slice(&checksum[..5]);
+	// Calculate checksum: SHA3-256(key_type || raw_key)
+	let checksum = Sha3Hasher::hash(&data[..1 + key_len]);
+
+	// Append the truncated checksum
+	let data_len = 1 + key_len + CHECKSUM_LEN;
+	data[1 + key_len..data_len].copy_from_slice(&checksum[..CHECKSUM_LEN]);
 
 	// Write prefix
-	let prefix = b"keeta_";
-	output[..6].copy_from_slice(prefix);
+	let prefix_len = ADDRESS_PREFIX.len();
+	output[..prefix_len].copy_from_slice(ADDRESS_PREFIX);
 
 	// Base32 encode the data (RFC4648 lowercase, no padding)
-	let encoded = Base32Unpadded::encode(&data[..data_len], &mut output[6..]).unwrap();
-
-	6 + encoded.len()
+	let encoded = Base32Unpadded::encode(&data[..data_len], &mut output[prefix_len..]).unwrap();
+	prefix_len + encoded.len()
 }
 
 /// Compress secp pubkey to 33-byte format.
@@ -76,7 +75,7 @@ mod tests {
 		let pubkey = hex!("02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
 		let mut output = [0u8; MAX_ADDRESS_LEN];
 
-		let len = generate_address(&pubkey, Algorithm::Secp256k1, &mut output);
+		let len = generate_address(&pubkey, 0x00, &mut output);
 		let address = core::str::from_utf8(&output[..len]).unwrap();
 
 		// Format: keeta_ prefix + base32
@@ -86,9 +85,9 @@ mod tests {
 			.skip(6)
 			.all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c)));
 
-		// Different algorithms produce different addresses
+		// Different key types produce different addresses
 		let mut output_r1 = [0u8; MAX_ADDRESS_LEN];
-		let len_r1 = generate_address(&pubkey, Algorithm::Secp256r1, &mut output_r1);
+		let len_r1 = generate_address(&pubkey, 0x06, &mut output_r1);
 		assert_ne!(&output[..len], &output_r1[..len_r1]);
 	}
 
@@ -97,7 +96,7 @@ mod tests {
 		let pubkey = [0x03u8; 32];
 		let mut output = [0u8; MAX_ADDRESS_LEN];
 
-		let len = generate_address(&pubkey, Algorithm::Ed25519, &mut output);
+		let len = generate_address(&pubkey, 0x01, &mut output);
 
 		assert!(output[..len].starts_with(b"keeta_"));
 		// Ed25519 (32-byte key) produces shorter address than secp (33-byte)

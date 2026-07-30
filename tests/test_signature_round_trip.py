@@ -5,11 +5,6 @@ implementations: `@keetanetwork/keetanet-client` (TypeScript) and `node-rs`
 `keetanetwork-account` (Rust). Rejection means a Ledger bug or reference drift.
 """
 
-import json
-import shutil
-import subprocess
-from pathlib import Path
-
 import pytest
 from conftest import (
     ALG_ED25519,
@@ -17,21 +12,10 @@ from conftest import (
     ALG_SECP256R1,
     SET_REP_BLOCK,
     get_pubkey,
+    run_rust_verifier,
+    run_ts_verifier,
     sign_block,
     sign_message,
-)
-
-FIXTURES_DIR = Path(__file__).parent / "fixtures"
-
-RUST_VERIFIER_BIN = (
-    FIXTURES_DIR / "verify_signature_rs" / "target" / "release" / "verify_signature"
-)
-
-TS_VERIFIER_DIR = FIXTURES_DIR / "verify_signature_ts"
-TS_VERIFIER_SCRIPT = TS_VERIFIER_DIR / "verify_signature.ts"
-TS_VERIFIER_TSX = TS_VERIFIER_DIR / "node_modules" / ".bin" / "tsx"
-TS_VERIFIER_CLIENT = (
-    TS_VERIFIER_DIR / "node_modules" / "@keetanetwork" / "keetanet-client"
 )
 
 # Non-32-byte to avoid SIGN_MESSAGE's block-hash-forgery guard.
@@ -44,82 +28,13 @@ ALGORITHMS = [
 ]
 
 
-def _run_rust_verifier(
-    mode: str, algorithm: str, pubkey_hex: str, input_hex: str, sig_hex: str
-) -> bool:
-    if not RUST_VERIFIER_BIN.exists():
-        pytest.fail(
-            f"Rust verifier not built at {RUST_VERIFIER_BIN}; "
-            f"run 'cargo build --release' in tests/fixtures/verify_signature_rs/"
-        )
-
-    result = subprocess.run(
-        [str(RUST_VERIFIER_BIN), mode, algorithm, pubkey_hex, input_hex, sig_hex],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    if result.returncode != 0:
-        pytest.fail(
-            f"rust verifier failed for {algorithm}/{mode}: "
-            f"{result.stderr.strip() or result.stdout.strip()}"
-        )
-
-    return json.loads(result.stdout)["valid"] is True
-
-
-def _run_ts_verifier(
-    mode: str, algorithm: str, pubkey_hex: str, input_hex: str, sig_hex: str
-) -> bool:
-    node_bin = shutil.which("node")
-    if node_bin is None:
-        pytest.fail("node runtime not found on PATH; install Node.js 20")
-
-    if not TS_VERIFIER_CLIENT.exists():
-        pytest.fail(
-            f"@keetanetwork/keetanet-client not installed at {TS_VERIFIER_CLIENT}; "
-            f"run 'npm ci' in {TS_VERIFIER_DIR}"
-        )
-
-    if not TS_VERIFIER_TSX.exists():
-        pytest.fail(
-            f"tsx not installed at {TS_VERIFIER_TSX}; run 'npm ci' in {TS_VERIFIER_DIR}"
-        )
-
-    result = subprocess.run(
-        [
-            str(TS_VERIFIER_TSX),
-            str(TS_VERIFIER_SCRIPT),
-            mode,
-            algorithm,
-            pubkey_hex,
-            input_hex,
-            sig_hex,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    if result.returncode != 0:
-        pytest.fail(
-            f"ts verifier failed for {algorithm}/{mode}: "
-            f"{result.stderr.strip() or result.stdout.strip()}"
-        )
-
-    return json.loads(result.stdout)["valid"] is True
-
-
 def _assert_both_accept(
     mode: str, algorithm: str, pubkey: bytes, input_bytes: bytes, raw_sig: bytes
 ) -> None:
-    pubkey_hex = pubkey.hex()
-    input_hex = input_bytes.hex()
-    sig_hex = raw_sig.hex()
+    args = [mode, algorithm, pubkey.hex(), input_bytes.hex(), raw_sig.hex()]
 
-    rs_valid = _run_rust_verifier(mode, algorithm, pubkey_hex, input_hex, sig_hex)
-    ts_valid = _run_ts_verifier(mode, algorithm, pubkey_hex, input_hex, sig_hex)
+    rs_valid = run_rust_verifier(args)["valid"] is True
+    ts_valid = run_ts_verifier(args)["valid"] is True
 
     assert rs_valid, (
         f"node-rs Account.verify rejected the Ledger's {algorithm} {mode} signature"
