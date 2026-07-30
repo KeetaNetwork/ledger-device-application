@@ -22,23 +22,6 @@ impl TryFrom<u8> for Algorithm {
 	}
 }
 
-impl Algorithm {
-	/// Determine algorithm from public key prefix byte.
-	/// Keeta public keys are prefixed with the algorithm type byte.
-	/// Falls back to Secp256k1 for unknown prefixes.
-	pub fn from_pubkey_prefix(pubkey: &[u8]) -> Self {
-		if pubkey.is_empty() {
-			return Algorithm::Secp256k1;
-		}
-		match pubkey[0] {
-			0x00 => Algorithm::Secp256k1,
-			0x01 => Algorithm::Ed25519,
-			0x06 => Algorithm::Secp256r1,
-			_ => Algorithm::Secp256k1,
-		}
-	}
-}
-
 // Curve orders (n)
 pub const SECP256K1_ORDER: [u8; 32] = [
 	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0xBA, 0xAE, 0xDC,

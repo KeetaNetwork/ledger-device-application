@@ -1582,12 +1582,18 @@ fn format_external_permissions(external: u64, buf: &mut [u8]) -> usize {
 	pos
 }
 
-/// Format a public key to an address string using a static buffer.
-/// Returns a string reference to the formatted address.
-fn format_address_to_str<'a>(pubkey: &[u8], buf: &'a mut [u8]) -> &'a str {
-	unsafe {
-		let len = generate_address(pubkey, Algorithm::from_pubkey_prefix(pubkey), buf);
-		core::str::from_utf8_unchecked(&buf[..len])
+/// Format a raw key + key type to an address string using a static buffer.
+fn address_to_str<'a>(raw_key: &[u8], key_type: u8, buf: &'a mut [u8]) -> &'a str {
+	let len = generate_address(raw_key, key_type, buf);
+	unsafe { core::str::from_utf8_unchecked(&buf[..len]) }
+}
+
+/// Format an on-chain account value (`keyType || rawKey`) to an address
+/// string, mirroring node-rs `to_public_key_string`.
+fn format_address_to_str<'a>(account: &[u8], buf: &'a mut [u8]) -> &'a str {
+	match account.split_first() {
+		Some((key_type, raw_key)) => address_to_str(raw_key, *key_type, buf),
+		None => "",
 	}
 }
 
@@ -1618,7 +1624,12 @@ fn format_token_to_str<'a>(token_address: &[u8], buf: &'a mut [u8]) -> &'a str {
 		}
 	}
 
-	// Not in cache - fall back to full address
+	// Not in cache - fall back to full address.
+	// 33-byte tokens carry no key type; secp256k1 (0x00) is implied.
+	if token_address.len() == 33 {
+		return address_to_str(token_address, Algorithm::Secp256k1 as u8, buf);
+	}
+
 	format_address_to_str(token_address, buf)
 }
 

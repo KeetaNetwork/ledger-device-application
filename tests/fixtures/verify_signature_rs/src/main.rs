@@ -30,9 +30,12 @@ impl Display for VerifyError {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		match self {
 			Self::WrongArgc => {
-				write!(f, "usage: verify_signature <mode> <algorithm> <pubkey_hex> <input_hex> <sig_hex>")
+				write!(
+					f,
+					"usage: verify_signature <message|block> <algorithm> <pubkey_hex> <input_hex> <sig_hex>\n       verify_signature address <algorithm> <pubkey_hex>"
+				)
 			}
-			Self::UnknownMode(v) => write!(f, "unknown mode '{v}': expected 'message' or 'block'"),
+			Self::UnknownMode(v) => write!(f, "unknown mode '{v}': expected 'message', 'block', or 'address'"),
 			Self::UnknownAlgorithm(v) => {
 				write!(f, "unknown algorithm '{v}': expected 'secp256k1', 'ed25519', or 'secp256r1'")
 			}
@@ -54,6 +57,7 @@ impl From<AccountError> for VerifyError {
 enum Mode {
 	Message,
 	Block,
+	Address,
 }
 
 impl FromStr for Mode {
@@ -63,6 +67,7 @@ impl FromStr for Mode {
 		match s {
 			"message" => Ok(Self::Message),
 			"block" => Ok(Self::Block),
+			"address" => Ok(Self::Address),
 			_ => Err(VerifyError::UnknownMode(s.into())),
 		}
 	}
@@ -125,36 +130,63 @@ fn verify(account: &GenericAccount, digest_input: &[u8], signature: &[u8]) -> bo
 	}
 }
 
-fn run(args: &[String]) -> Result<bool, VerifyError> {
-	if args.len() != 5 {
-		return Err(VerifyError::WrongArgc);
-	}
+enum Output {
+	Valid(bool),
+	Address(String),
+}
 
-	let mode: Mode = args[0].parse()?;
-	let algorithm: SupportedAlgorithm = args[1].parse()?;
-	let pubkey_bytes = decode_hex("pubkey_hex", &args[2])?;
-	let input_bytes = decode_hex("input_hex", &args[3])?;
-	let sig_bytes = decode_hex("sig_hex", &args[4])?;
-
+fn account_from_args(algorithm_arg: &str, pubkey_arg: &str) -> Result<GenericAccount, VerifyError> {
+	let algorithm: SupportedAlgorithm = algorithm_arg.parse()?;
+	let pubkey_bytes = decode_hex("pubkey_hex", pubkey_arg)?;
 	let any_pubkey = parse_pubkey(&algorithm, &pubkey_bytes)?;
-	let account = GenericAccount::try_from(any_pubkey)?;
 
-	// Ledger signs SHA3(x). `verify` pre-hashes its input with SHA3.
-	// message: x = message. block: x = SHA3(block_bytes), so pass the block hash.
-	let digest_input: Vec<u8> = match mode {
-		Mode::Message => input_bytes,
-		Mode::Block => hash_default(&input_bytes).to_vec(),
-	};
+	Ok(GenericAccount::try_from(any_pubkey)?)
+}
 
-	Ok(verify(&account, &digest_input, &sig_bytes))
+fn run(args: &[String]) -> Result<Output, VerifyError> {
+	let mode: Mode = args.first().ok_or(VerifyError::WrongArgc)?.parse()?;
+
+	match mode {
+		Mode::Address => {
+			if args.len() != 3 {
+				return Err(VerifyError::WrongArgc);
+			}
+
+			// `Display` for `GenericAccount` renders the canonical `keeta_...` address.
+			let account = account_from_args(&args[1], &args[2])?;
+			Ok(Output::Address(account.to_string()))
+		}
+		Mode::Message | Mode::Block => {
+			if args.len() != 5 {
+				return Err(VerifyError::WrongArgc);
+			}
+
+			let account = account_from_args(&args[1], &args[2])?;
+			let input_bytes = decode_hex("input_hex", &args[3])?;
+			let sig_bytes = decode_hex("sig_hex", &args[4])?;
+
+			// Ledger signs SHA3(x). `verify` pre-hashes its input with SHA3.
+			// message: x = message. block: x = SHA3(block_bytes), so pass the block hash.
+			let digest_input: Vec<u8> = match mode {
+				Mode::Block => hash_default(&input_bytes).to_vec(),
+				_ => input_bytes,
+			};
+
+			Ok(Output::Valid(verify(&account, &digest_input, &sig_bytes)))
+		}
+	}
 }
 
 fn main() -> ExitCode {
 	let args: Vec<String> = std::env::args().skip(1).collect();
 
 	match run(&args) {
-		Ok(valid) => {
+		Ok(Output::Valid(valid)) => {
 			println!("{{\"valid\":{valid}}}");
+			ExitCode::SUCCESS
+		}
+		Ok(Output::Address(address)) => {
+			println!("{{\"address\":\"{address}\"}}");
 			ExitCode::SUCCESS
 		}
 		Err(e) => {

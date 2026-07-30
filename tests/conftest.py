@@ -1,8 +1,12 @@
-"""Speculos fixtures and APDU constants."""
+"""Speculos fixtures, APDU constants, and reference-verifier runners."""
 
+import json
 import os
+import shutil
 import socket
+import subprocess
 import threading
+from pathlib import Path
 
 import pytest
 import requests
@@ -40,6 +44,76 @@ SET_REP_BLOCK = bytes.fromhex(
     "164ed249d17be9e805a342669b3888883b4f2b7e758612804dbfbe6653eb3d04"
     "20ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 )
+
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+RUST_VERIFIER_BIN = (
+    FIXTURES_DIR / "verify_signature_rs" / "target" / "release" / "verify_signature"
+)
+
+TS_VERIFIER_DIR = FIXTURES_DIR / "verify_signature_ts"
+TS_VERIFIER_SCRIPT = TS_VERIFIER_DIR / "verify_signature.ts"
+TS_VERIFIER_TSX = TS_VERIFIER_DIR / "node_modules" / ".bin" / "tsx"
+TS_VERIFIER_CLIENT = (
+    TS_VERIFIER_DIR / "node_modules" / "@keetanetwork" / "keetanet-client"
+)
+
+
+def run_rust_verifier(args: list[str]) -> dict:
+    """Run the node-rs reference verifier and return its parsed JSON output."""
+    if not RUST_VERIFIER_BIN.exists():
+        pytest.fail(
+            f"Rust verifier not built at {RUST_VERIFIER_BIN}; "
+            f"run 'cargo build --release' in tests/fixtures/verify_signature_rs/"
+        )
+
+    result = subprocess.run(
+        [str(RUST_VERIFIER_BIN), *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.fail(
+            f"rust verifier failed for {' '.join(args[:2])}: "
+            f"{result.stderr.strip() or result.stdout.strip()}"
+        )
+
+    return json.loads(result.stdout)
+
+
+def run_ts_verifier(args: list[str]) -> dict:
+    """Run the keetanet-client reference verifier and return its parsed JSON output."""
+    if shutil.which("node") is None:
+        pytest.fail("node runtime not found on PATH; install Node.js 20")
+
+    if not TS_VERIFIER_CLIENT.exists():
+        pytest.fail(
+            f"@keetanetwork/keetanet-client not installed at {TS_VERIFIER_CLIENT}; "
+            f"run 'npm ci' in {TS_VERIFIER_DIR}"
+        )
+
+    if not TS_VERIFIER_TSX.exists():
+        pytest.fail(
+            f"tsx not installed at {TS_VERIFIER_TSX}; run 'npm ci' in {TS_VERIFIER_DIR}"
+        )
+
+    result = subprocess.run(
+        [str(TS_VERIFIER_TSX), str(TS_VERIFIER_SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode != 0:
+        pytest.fail(
+            f"ts verifier failed for {' '.join(args[:2])}: "
+            f"{result.stderr.strip() or result.stdout.strip()}"
+        )
+
+    return json.loads(result.stdout)
 
 
 class SpeculosClient:

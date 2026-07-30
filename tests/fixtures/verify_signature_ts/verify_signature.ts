@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { lib } from '@keetanetwork/keetanet-client';
 
-type Mode = 'message' | 'block';
+type Mode = 'message' | 'block' | 'address';
 type Algorithm = 'secp256k1' | 'ed25519' | 'secp256r1';
 
 function die(msg: string): never {
@@ -18,11 +18,11 @@ function sha3_256(input: Buffer): Buffer {
 }
 
 function parseMode(value: string): Mode {
-	if (value === 'message' || value === 'block') {
+	if (value === 'message' || value === 'block' || value === 'address') {
 		return value;
 	}
 
-	die(`unknown mode '${value}': expected 'message' or 'block'`);
+	die(`unknown mode '${value}': expected 'message', 'block', or 'address'`);
 }
 
 function parseAlgorithm(value: string): Algorithm {
@@ -48,11 +48,9 @@ function toArrayBuffer(buf: Buffer): ArrayBuffer {
 
 function accountFromPubkey(algorithm: Algorithm, pubkeyHex: string): InstanceType<typeof lib.Account> {
 	const Account = lib.Account;
-
 	if (algorithm === 'secp256k1') {
 		return Account.fromECDSASECP256K1PublicKey(pubkeyHex);
 	}
-
 	if (algorithm === 'ed25519') {
 		return Account.fromED25519PublicKey(pubkeyHex);
 	}
@@ -62,12 +60,31 @@ function accountFromPubkey(algorithm: Algorithm, pubkeyHex: string): InstanceTyp
 
 async function main(): Promise<void> {
 	const argv = process.argv.slice(2);
-
-	if (argv.length !== 5) {
-		die('usage: verify_signature <mode> <algorithm> <pubkey_hex> <input_hex> <sig_hex>');
+	if (argv.length < 1) {
+		die(
+			'usage: verify_signature <message|block> <algorithm> <pubkey_hex> <input_hex> <sig_hex>\n' +
+			'       verify_signature address <algorithm> <pubkey_hex>',
+		);
 	}
 
 	const mode = parseMode(argv[0]);
+	if (mode === 'address') {
+		if (argv.length !== 3) {
+			die('usage: verify_signature address <algorithm> <pubkey_hex>');
+		}
+
+		const algorithm = parseAlgorithm(argv[1]);
+		const pubkeyBytes = parseHex('pubkey_hex', argv[2]);
+		const account = accountFromPubkey(algorithm, pubkeyBytes.toString('hex'));
+
+		process.stdout.write(JSON.stringify({ address: account.publicKeyString.get() }) + '\n');
+		return;
+	}
+
+	if (argv.length !== 5) {
+		die('usage: verify_signature <message|block> <algorithm> <pubkey_hex> <input_hex> <sig_hex>');
+	}
+
 	const algorithm = parseAlgorithm(argv[1]);
 	const pubkeyBytes = parseHex('pubkey_hex', argv[2]);
 	const inputBytes = parseHex('input_hex', argv[3]);
