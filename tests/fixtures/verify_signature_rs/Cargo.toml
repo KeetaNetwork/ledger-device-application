@@ -1,0 +1,20 @@
+[package]
+name = "verify_signature_rs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Rust round-trip verifier for the Ledger signature compatibility tests"
+
+[[bin]]
+name = "verify_signature"
+path = "src/main.rs"
+
+[dependencies]
+keetanetwork-account = { git = "https://github.com/KeetaNetwork/node-rs", branch = "feat/block" }
+keetanetwork-crypto = { git = "https://github.com/KeetaNetwork/node-rs", branch = "feat/block" }
+hex = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

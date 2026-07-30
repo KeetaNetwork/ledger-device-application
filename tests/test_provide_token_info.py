@@ -1,5 +1,7 @@
 """Tests for PROVIDE_TOKEN (INS 0x04): token metadata with DER-encoded signature verification."""
 
+from __future__ import annotations
+
 from conftest import CLA, INS_PROVIDE_TOKEN, SW_OK
 
 TOKEN_ADDRESS_LEN = 33
@@ -55,8 +57,8 @@ def _der_integer(value: int) -> bytes:
 
 def _build_invalid_token(
     symbol: bytes = b"TEST",
-    token_address: bytes = None,
-    signature: bytes = None,
+    token_address: bytes | None = None,
+    signature: bytes | None = None,
 ):
     """Build a token payload with a fake signature (will be rejected)."""
     if token_address is None:

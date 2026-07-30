@@ -3,6 +3,7 @@
 import os
 import socket
 import threading
+
 import pytest
 import requests
 
@@ -26,6 +27,19 @@ P1_LAST = 0x02
 ALG_SECP256K1 = 0x00
 ALG_ED25519 = 0x01
 ALG_SECP256R1 = 0x06
+
+# V1 block with a single SetRep operation (212 bytes).
+# Shared across signing tests; the block content is algorithm-agnostic since
+# the signer's public key is decoupled from the block's `account` field.
+SET_REP_BLOCK = bytes.fromhex(
+    "3081d2020100020253820500181332303236303131363139343334372e373430"
+    "5a04220002b6164ed249d17be9e805a342669b3888883b4f2b7e758612804dbf"
+    "be6653eb3d05000420614a2f8d130983c1811e8e88482f915e0455cdbb0f2c67"
+    "e8eb5f13f10f2ffcb23028a126302404220003565af39d790ef8c12d48831ec5"
+    "b3f78aa26b88cb2009020d895017d7022e527d8c02015f300e300c04220002b6"
+    "164ed249d17be9e805a342669b3888883b4f2b7e758612804dbfbe6653eb3d04"
+    "20ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+)
 
 
 class SpeculosClient:
@@ -115,7 +129,8 @@ class _ButtonApprover:
             r.raise_for_status()
             events = r.json().get("events", [])
             return " ".join(e.get("text", "") for e in events if e.get("text"))
-        except Exception:
+        except (requests.RequestException, ValueError, TypeError, AttributeError):
+            # Polling must survive a malformed API payload (e.g. null "events")
             return ""
 
     def _press_button(self, button: str):
@@ -125,7 +140,8 @@ class _ButtonApprover:
                 json={"action": "press-and-release"},
                 timeout=2,
             )
-        except Exception:
+        except requests.RequestException:
+            # Dropped press is fine. Next poll cycle retries.
             pass
 
     def _run(self):
@@ -200,7 +216,7 @@ def auto_approve(client, api_url):
     """Navigate and confirm review screens in background."""
     try:
         requests.get(f"{api_url}/events", timeout=2)
-    except Exception as e:
+    except requests.RequestException as e:
         pytest.skip(f"Speculos API unavailable: {e}")
 
     approver = _ButtonApprover(api_url)
@@ -224,23 +240,40 @@ def get_pubkey(client, index: int = 0, algorithm: int = ALG_SECP256K1) -> bytes:
     return response[1 : 1 + response[0]]
 
 
+def _stream_sign(client, ins: int, payload: bytes, algorithm: int) -> bytes:
+    """Send a FIRST/ADD*/LAST APDU stream and return the 64-byte raw signature."""
+    chunk_size = 255
+    chunks = [payload[i : i + chunk_size] for i in range(0, len(payload), chunk_size)]
+
+    _, sw = client.send_apdu(CLA, ins, P1_FIRST, algorithm, chunks[0])
+    assert sw == SW_OK
+
+    for middle in chunks[1:-1]:
+        _, sw = client.send_apdu(CLA, ins, P1_ADD, algorithm, middle)
+        assert sw == SW_OK
+
+    if len(chunks) > 1:
+        last = chunks[-1]
+    else:
+        last = b""
+
+    raw_sig, sw = client.send_apdu(CLA, ins, P1_LAST, algorithm, last)
+    assert sw == SW_OK
+    assert len(raw_sig) == 64
+    return raw_sig
+
+
 def sign_block(
     client, block_data: bytes, index: int = 0, algorithm: int = ALG_SECP256K1
 ) -> bytes:
     """Sign `block_data`, chunking the payload as needed. Returns 64-byte raw sig."""
     payload = index.to_bytes(4, "big") + block_data
-    chunk_size = 255
-    chunks = [payload[i : i + chunk_size] for i in range(0, len(payload), chunk_size)]
+    return _stream_sign(client, INS_SIGN_BLOCK, payload, algorithm)
 
-    _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_FIRST, algorithm, chunks[0])
-    assert sw == SW_OK
 
-    for middle in chunks[1:-1]:
-        _, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_ADD, algorithm, middle)
-        assert sw == SW_OK
-
-    last = chunks[-1] if len(chunks) > 1 else b""
-    raw_sig, sw = client.send_apdu(CLA, INS_SIGN_BLOCK, P1_LAST, algorithm, last)
-    assert sw == SW_OK
-    assert len(raw_sig) == 64
-    return raw_sig
+def sign_message(
+    client, message: bytes, index: int = 0, algorithm: int = ALG_SECP256K1
+) -> bytes:
+    """Sign `message`, chunking the payload as needed. Returns 64-byte raw sig."""
+    payload = index.to_bytes(4, "big") + message
+    return _stream_sign(client, INS_SIGN_MESSAGE, payload, algorithm)

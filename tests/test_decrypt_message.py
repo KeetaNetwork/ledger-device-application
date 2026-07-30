@@ -1,18 +1,18 @@
 """Tests for DECRYPT_MESSAGE (INS 0x05): ECIES-secp256k1 decryption via streaming protocol."""
 
-import os
 import hashlib
 import hmac as hmac_mod
+import os
 
 from conftest import (
+    ALG_SECP256K1,
     CLA,
     INS_DECRYPT_MESSAGE,
     INS_GET_PUBLIC_KEY,
-    SW_OK,
-    P1_FIRST,
     P1_ADD,
+    P1_FIRST,
     P1_LAST,
-    ALG_SECP256K1,
+    SW_OK,
 )
 
 ECIES_OVERHEAD = 113  # 65 (ephemeral pk) + 16 (iv) + 32 (hmac)

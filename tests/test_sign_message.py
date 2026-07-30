@@ -3,18 +3,18 @@
 import hashlib
 
 from conftest import (
-    CLA,
-    INS_SIGN_MESSAGE,
-    INS_GET_PUBLIC_KEY,
-    SW_OK,
-    SW_BAD_P1P2,
-    SW_SDK_ERROR,
-    SW_INCORRECT_DATA,
-    P1_FIRST,
-    P1_ADD,
-    P1_LAST,
-    ALG_SECP256K1,
     ALG_ED25519,
+    ALG_SECP256K1,
+    CLA,
+    INS_GET_PUBLIC_KEY,
+    INS_SIGN_MESSAGE,
+    P1_ADD,
+    P1_FIRST,
+    P1_LAST,
+    SW_BAD_P1P2,
+    SW_INCORRECT_DATA,
+    SW_OK,
+    SW_SDK_ERROR,
 )
 
 
